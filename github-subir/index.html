@@ -36,7 +36,8 @@ window.AR_DOMINIOS = ['pinho.com.br'];    // só e-mails destes domínios entram
 window.AR_AUTH = { token: null, user: null };
 (function () {
   try {
-    const k = Object.keys(localStorage).find(x => /^sb-.+-auth-token$/.test(x));
+    Object.keys(localStorage).filter(x => /^sb-.+-auth-token$/.test(x) && x !== 'sb-ecgcfffgvqxabytulaon-auth-token').forEach(x => localStorage.removeItem(x)); // sessão do projeto antigo
+    const k = Object.keys(localStorage).find(x => x === 'sb-ecgcfffgvqxabytulaon-auth-token');
     if (k) {
       const s = JSON.parse(localStorage.getItem(k) || 'null');
       const sess = s && (s.currentSession || s);
@@ -3223,8 +3224,8 @@ EST01234 - EM TRÂNSITO - ENTREGA AMANHÃ
 const REL_FORM_TERCEIRO_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSesauTzmCvrP4MM5t3_nalss-fJN2AdjhHYldA5cAOGC8OmBw/viewform';
 
 // ═══════════ SUPABASE ═══════════
-const SB_URL = 'https://cckawwulslgcdbtkqlti.supabase.co';
-const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNja2F3d3Vsc2xnY2RidGtxbHRpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM5NTEyNDQsImV4cCI6MjA4OTUyNzI0NH0.1wr-O79BXoRXwTEakq-15FApNcn2Ca4O1Q7JxlVh5mg';
+const SB_URL = 'https://ecgcfffgvqxabytulaon.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjZ2NmZmZndnF4YWJ5dHVsYW9uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEyMDU1NTUsImV4cCI6MjEwNjc4MTU1NX0.Z2IhS29NsN00nzR1udDMNP-f9bpAOfPzwydA45Fffu4';
 const SB = {
   headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
   async get(table, params=''){ const r=await fetch(`${SB_URL}/rest/v1/${table}?${params}&order=criado_em.asc`,{headers:this.headers}); return r.json(); },
@@ -7824,7 +7825,77 @@ function relMapRegistroSupabase(row) {
 // direto em relatorios_dados que espera TODAS as linhas (não usar isso
 // pra busca por 1 linha específica, tipo linha=eq.X — aí um fetch
 // simples continua certo e mais rápido).
+
+// ═══ Cache local do espelho (IndexedDB) — 05/10/2026 ═══
+// Cada navegador baixa a tabela inteira UMA vez; depois só pede as linhas
+// cujo alterado_em mudou (trigger no banco). Tráfego de saída cai a quase zero.
+const AR_CACHE = { rows: new Map(), last: '', ok: false, sinc: null, ultSinc: 0, ultPoda: 0 };
+function _arIdb() {
+  return new Promise((ok, err) => { try { const r = indexedDB.open('agenterodo_cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); } catch (e) { err(e); } });
+}
+async function _arIdbGet(k) { try { const db = await _arIdb(); return await new Promise(ok => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); } catch (e) { return null; } }
+async function _arIdbSet(k, v) { try { const db = await _arIdb(); db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) {} }
+async function arCacheSync(forcar) {
+  if (AR_CACHE.sinc) return AR_CACHE.sinc;
+  if (!forcar && AR_CACHE.ok && Date.now() - AR_CACHE.ultSinc < 15000) return [];
+  AR_CACHE.sinc = (async () => {
+    const hdrs = { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY };
+    const base = `${SB_URL}/rest/v1/relatorios_dados`;
+    if (!AR_CACHE.ok) {
+      const salvo = await _arIdbGet('rel_v1');
+      if (salvo && salvo.url === SB_URL && Array.isArray(salvo.rows)) { salvo.rows.forEach(r => AR_CACHE.rows.set(r.linha, r)); AR_CACHE.last = salvo.last || ''; AR_CACHE.ok = true; }
+    }
+    let mudou = [];
+    if (!AR_CACHE.ok || !AR_CACHE.last) {
+      const tudo = await _sbFetchTudo(`${base}?select=*&order=linha.asc`, hdrs);
+      AR_CACHE.rows = new Map(tudo.map(r => [r.linha, r]));
+      mudou = tudo.map(r => r.linha); AR_CACHE.ok = true; AR_CACHE.ultPoda = Date.now();
+    } else {
+      // 2 min de sobreposição: pega transações que gravaram com horário anterior ao último visto
+      const desde = new Date(new Date(AR_CACHE.last).getTime() - 120000).toISOString();
+      const delta = await _sbFetchTudo(`${base}?select=*&alterado_em=gt.${encodeURIComponent(desde)}&order=alterado_em.asc`, hdrs);
+      delta.forEach(r => { const a = AR_CACHE.rows.get(r.linha); if (!a || a.alterado_em !== r.alterado_em || JSON.stringify(a) !== JSON.stringify(r)) mudou.push(r.linha); AR_CACHE.rows.set(r.linha, r); });
+      if (forcar || Date.now() - AR_CACHE.ultPoda > 10 * 60000) { // remove linhas apagadas da planilha
+        const ids = await _sbFetchTudo(`${base}?select=linha`, hdrs);
+        const vivos = new Set(ids.map(x => x.linha));
+        [...AR_CACHE.rows.keys()].forEach(l => { if (!vivos.has(l)) { AR_CACHE.rows.delete(l); mudou.push(l); } });
+        AR_CACHE.ultPoda = Date.now();
+      }
+    }
+    AR_CACHE.rows.forEach(r => { if (r.alterado_em && r.alterado_em > AR_CACHE.last) AR_CACHE.last = r.alterado_em; });
+    AR_CACHE.ultSinc = Date.now();
+    if (mudou.length) _arIdbSet('rel_v1', { url: SB_URL, last: AR_CACHE.last, rows: [...AR_CACHE.rows.values()] });
+    return mudou;
+  })();
+  try { return await AR_CACHE.sinc; } finally { AR_CACHE.sinc = null; }
+}
+// Mesma consulta que relBuscar fazia no Supabase, agora resolvida no cache local
+async function arCacheConsulta(todosClientes, clientes, fontes) {
+  await arCacheSync(true);
+  const cs = new Set(clientes || []), fs = new Set(fontes || []);
+  return [...AR_CACHE.rows.values()]
+    .filter(r => (todosClientes || cs.has(r.cliente)) && (!fs.size || fs.has(r.origem_planilha || 'atual')))
+    .sort((a, b) => String(a.cliente || '').localeCompare(String(b.cliente || '')) || String(a.referencia || '').localeCompare(String(b.referencia || '')));
+}
+
 async function _sbFetchTudo(url, hdrs) {
+  // listas simples (clientes, equipes, status, fontes) saem do cache local, sem tráfego
+  const _m = url.match(/\/rest\/v1\/relatorios_dados\?(.*)$/);
+  if (_m && !/alterado_em|linha=|\*/.test(_m[1]) && _m[1] !== 'select=linha') {
+    const ps = new URLSearchParams(_m[1]);
+    const filtros = [...ps.entries()].filter(([k]) => k !== 'select' && k !== 'order');
+    if (filtros.every(([, v]) => v === 'not.is.null')) {
+      try {
+        await arCacheSync(false);
+        const cols = (ps.get('select') || '').split(',');
+        let rs = [...AR_CACHE.rows.values()];
+        filtros.forEach(([k]) => { rs = rs.filter(r => r[k] != null); });
+        const ord = (ps.get('order') || '').split('.')[0];
+        if (ord) rs.sort((a, b) => String(a[ord] || '').localeCompare(String(b[ord] || '')));
+        return rs.map(r => { const o = {}; cols.forEach(c => { o[c] = r[c]; }); return o; });
+      } catch (e) { /* cai pra rede */ }
+    }
+  }
   const TAM_PAGINA = 1000;
   let tudo = [];
   let inicio = 0;
@@ -8328,7 +8399,7 @@ async function relBuscar() {
     // de 1000 resultados) ficava capado nas primeiras 1000 linhas do
     // Supabase, sem erro nenhum — processos inteiros somem da tela.
     const [dadosBrutos, rOrdem] = await Promise.all([
-      _sbFetchTudo(`${SB_URL}/rest/v1/relatorios_dados?${qs}`, hdrs),
+      arCacheConsulta(todos, listaClientes, relFontesSelecionadas),
       fetch(`${SB_URL}/rest/v1/relatorios_colunas_ordem?id=eq.1&select=colunas`, { headers: hdrs }),
     ]);
     loadEl.style.display = 'none';
@@ -8814,15 +8885,8 @@ async function relVigiaChecar() {
   try {
     const hdrs = { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY };
     const _set = new Set(linhas);
-    if (!window._relVigiaDesde) {
-      const u = await (await fetch(`${SB_URL}/rest/v1/relatorios_dados?select=alterado_em&order=alterado_em.desc&limit=1`, { headers: hdrs })).json();
-      window._relVigiaDesde = (u && u[0] && u[0].alterado_em) || new Date().toISOString();
-      return;
-    }
-    const novos = await (await fetch(`${SB_URL}/rest/v1/relatorios_dados?select=linha,alterado_em&alterado_em=gt.${encodeURIComponent(window._relVigiaDesde)}&order=alterado_em.asc&limit=1000`, { headers: hdrs })).json();
-    if (!Array.isArray(novos) || !novos.length) return;
-    window._relVigiaDesde = novos[novos.length - 1].alterado_em;
-    linhas = [...new Set(novos.map(r => String(r.linha)).filter(l => _set.has(l)))];
+    const _mud = await arCacheSync(false);
+    linhas = [...new Set(_mud.map(String))].filter(l => _set.has(l));
     if (!linhas.length) return; // nada mudou desde a última checagem
     // Corrigido em 31/08/2026 — mesma causa da nota grande em
     // relCarregarClientes/_sbFetchTudo: com "Todos os Clientes" agora
@@ -8838,7 +8902,7 @@ async function relVigiaChecar() {
     for (let i = 0; i < linhas.length; i += TAM_LOTE_VIGIA) {
       const lote = linhas.slice(i, i + TAM_LOTE_VIGIA);
       const filtro = `linha=in.(${lote.join(',')})`;
-      const pagina = await _sbFetchTudo(`${SB_URL}/rest/v1/relatorios_dados?${filtro}&select=linha,origem_planilha,origem_planilha_rotulo,cliente,referencia,local_coleta,local_entrega,data_liberacao,data_carregamento,data_descarga,status,status_processo,status_processo_manual,status_processo_manual_base,status_processo_manual_em,equipe,assistente,nf,rastreamento,horas_primeira_resposta,primeira_resposta_ok,horas_programacao,programacao_ok,data_recebimento,hora_recebimento,data_1_resposta,hora_1_resposta,hora_liberacao,data_programacao,hora_programacao,adiantamento_confirmado,todos`, hdrs);
+      const pagina = lote.map(l => AR_CACHE.rows.get(+l)).filter(Boolean); // do cache local (já sincronizado)
       linhasAtuais = linhasAtuais.concat(pagina);
     }
     let mudouStatusProcesso = false;
@@ -15690,10 +15754,10 @@ const dzSalvarEstado = () => { try { localStorage.setItem('agenterodo_dz', JSON.
 const dzHdrs = extra => Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, extra || {});
 
 async function dzCarregar(forcar) {
-  if (!forcar && dzProcs.length && Date.now() - dzCarregadoEm < 15 * 60 * 1000) return dzProcs;
+  if (!forcar && dzProcs.length && Date.now() - dzCarregadoEm < 60 * 1000) return dzProcs;
   if (dzCarregando) return dzCarregando;
   dzCarregando = (async () => {
-    const rows = await _sbFetchTudo(`${SB_URL}/rest/v1/relatorios_dados?select=*&order=linha.asc`, dzHdrs());
+    await arCacheSync(true); const rows = [...AR_CACHE.rows.values()].sort((a, b) => a.linha - b.linha);
     dzProcs = rows.map(Dash.normalizar).filter(p => (p.cliente || '').trim() || (p.ref || '').trim());
     dzCarregadoEm = Date.now();
     return dzProcs;
