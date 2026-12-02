@@ -11568,6 +11568,43 @@ function relChamarGasViaFormulario(url, body) {
   });
 }
 
+// Adicionado em 02/12/2026 — confirmação real do "Novo processo".
+// Lê do Supabase (relatorios_dados) as linhas com o mesmo CLIENTE e
+// REFERÊNCIA do processo sendo criado. Devolve null se não der pra
+// conferir (sem cliente/referência ou Supabase fora) — aí o fluxo
+// antigo segue como era.
+async function relLinhasPorClienteRef(campos) {
+  try {
+    const cliente = String((campos && campos.cliente) || '').trim();
+    const referencia = String((campos && campos.referencia) || '').trim();
+    if (!cliente && !referencia) return null;
+    const filtros = ['select=linha', 'origem_planilha=eq.atual'];
+    if (cliente) filtros.push('cliente=eq.' + encodeURIComponent(cliente));
+    if (referencia) filtros.push('referencia=eq.' + encodeURIComponent(referencia));
+    const r = await fetch(`${SB_URL}/rest/v1/relatorios_dados?${filtros.join('&')}`, {
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY },
+      cache: 'no-store',
+    });
+    if (!r.ok) return null;
+    const rows = await r.json();
+    return new Set((rows || []).map(x => x.linha));
+  } catch (e) {
+    return null;
+  }
+}
+
+async function relAguardarLinhaNova(campos, linhasAntes, limiteMs) {
+  const fim = Date.now() + limiteMs;
+  while (Date.now() < fim) {
+    const agora = await relLinhasPorClienteRef(campos);
+    if (agora) {
+      for (const linha of agora) if (!linhasAntes.has(linha)) return linha;
+    }
+    await new Promise(res => setTimeout(res, 3000));
+  }
+  return null;
+}
+
 async function relSalvarEdicaoOuNovo(opts) {
   opts = opts || {};
   const cfg = relConfigEscrita();
@@ -11701,9 +11738,26 @@ async function relSalvarEdicaoOuNovo(opts) {
       ? { token: cfg.token, acao: 'editarLinha', linha: relEdtLinhaAtual, campos }
       : { token: cfg.token, acao: 'criarLinha', campos };
 
+    // Corrigido em 02/12/2026 — "Novo processo" mostrava ✅ após 4s
+    // (sucesso otimista) mesmo quando o Código.gs falhava. Agora, pra
+    // criar, anota antes quais linhas já existem com o mesmo
+    // CLIENTE/REFERÊNCIA e, depois, só confirma quando a linha nova
+    // aparece no Supabase (o _criarLinha espelha a linha lá ao terminar).
+    const criando = relEdtModo !== 'editar';
+    const linhasAntes = criando ? await relLinhasPorClienteRef(campos) : null;
+
     const dados = await relChamarGasViaFormulario(cfg.url, body);
     if (!dados) throw new Error('Não recebi confirmação da planilha — se abriu uma aba pedindo login do Google, entre com sua conta @pinho.com.br nela e tente salvar de novo aqui.');
     if (dados.erro) throw new Error(dados.erro);
+
+    if (criando && dados.semConfirmacaoDetalhada && linhasAntes) {
+      statusEl.textContent = '⏳ Conferindo se o processo entrou na planilha...';
+      const linhaNova = await relAguardarLinhaNova(campos, linhasAntes, 90000);
+      if (!linhaNova) {
+        throw new Error('A planilha não confirmou o processo novo em 90 s. NÃO clique em salvar de novo ainda: atualize a busca em 1-2 minutos e confira se ele apareceu antes de tentar outra vez (evita duplicar).');
+      }
+      dados.linha = linhaNova;
+    }
 
     // dados.linha pode não vir preenchido quando a confirmação veio do
     // "sucesso otimista" (popup fechou sozinha sem mandar postMessage —
