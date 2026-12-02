@@ -532,8 +532,9 @@ tr:hover td{background:var(--bg);}
 .bento-card:hover{box-shadow:var(--shadow-md);}
 #quadro-colunas{
   display:grid;gap:14px;
-  grid-template-columns:repeat(4,1fr);
-  grid-template-areas:"campo campo alerta alerta" "pend aviso alerta alerta";
+  /* 02/12/2026 — "Alertas do Fluxo" saiu do Quadro: 3 cartões lado a lado */
+  grid-template-columns:repeat(3,1fr);
+  grid-template-areas:"campo pend aviso";
 }
 #quadro-colunas > .bento-campo{grid-area:campo;}
 #quadro-colunas > .bento-pend{grid-area:pend;}
@@ -542,7 +543,7 @@ tr:hover td{background:var(--bg);}
 #quadro-colunas > .bento-alerta > div:last-child{flex:1;overflow-y:auto;}
 
 @media(min-width:641px) and (max-width:1024px){
-  #quadro-colunas{grid-template-columns:1fr 1fr;grid-template-areas:"campo alerta" "pend alerta" "aviso alerta";}
+  #quadro-colunas{grid-template-columns:1fr 1fr;grid-template-areas:"campo pend" "aviso aviso";}
 }
 
 /* ============================================================
@@ -574,7 +575,7 @@ tr:hover td{background:var(--bg);}
   .tabs{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));top:auto;z-index:500;margin-bottom:0;border-radius:var(--radius-lg);background:var(--glass-bg-strong);box-shadow:0 -8px 28px rgba(15,23,42,.18),var(--shadow-lg);gap:2px;padding:6px;}
   .tab{min-width:0;flex:1 0 auto;font-size:10px;padding:9px 4px;flex-direction:column;gap:2px;border-radius:var(--radius-sm);}
   .mb{max-width:88%;}
-  #quadro-colunas{grid-template-columns:1fr;grid-template-areas:"alerta" "campo" "pend" "aviso";}
+  #quadro-colunas{grid-template-columns:1fr;grid-template-areas:"campo" "pend" "aviso";}
 
   /* Tabelas grandes: mantém rolagem horizontal, mas com fonte um
      pouco maior pra continuar legível com o dedo/zoom do celular. */
@@ -1809,30 +1810,9 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
       <div id="quadro-col-aviso-op" style="display:flex;flex-direction:column;gap:6px;min-height:80px;"></div>
     </div>
 
-    <!-- ALERTAS DO FLUXO — notificações automáticas do sistema (mudança
-         de setor etc., ver relPostarAvisoQuadro no script de
-         Relatórios), tipo:'aviso' + automatico:true. Desaparecem
-         sozinhas ao passar o mouse ou clicar (autoDismiss), pra não
-         acumular pop-up atrás de pop-up. É o bloco de MAIOR destaque
-         do Bento (2 colunas x 2 linhas) — são os alertas urgentes do
-         fluxo, o pedido explicitamente pediu peso visual maior pra
-         eles do que pros avisos normais. -->
-    <div class="bento-card bento-alerta">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;color:var(--cyan);">🔔 Alertas do Fluxo</div>
-        <span id="quadro-cnt-alerta-fluxo" style="background:var(--cyan4,rgba(6,182,212,.1));color:var(--cyan);border-radius:20px;padding:1px 8px;font-size:10px;font-weight:700;">0</span>
-      </div>
-      <!-- Adicionado em 29/08/2026 (3ª rodada) — "deve haver um Filtro
-           de Equipe para visualizar apenas os alertas do próprio
-           setor". Cada alerta automático já grava o setor de destino em
-           "equipe" (ver relPostarAvisoQuadro/relRegistrarAlerta no
-           script de Relatórios) — o mesmo texto que aparece entre
-           colchetes no título ("[ADM] - ..."). -->
-      <select id="quadro-filtro-equipe-alertas" onchange="quadroRender()" style="width:100%;box-sizing:border-box;margin-bottom:8px;background:var(--bg);border:1.5px solid var(--border);border-radius:8px;padding:5px 8px;color:var(--text2);font-size:11px;">
-        <option value="">Todas as equipes</option>
-      </select>
-      <div id="quadro-col-alerta-fluxo" style="display:flex;flex-direction:column;gap:6px;min-height:80px;"></div>
-    </div>
+    <!-- "🔔 Alertas do Fluxo" removido em 02/12/2026 a pedido do cliente
+         ("tire e apague da aba Quadros os alertas do fluxo"). Os alertas
+         continuam no sino e nos cartões da Fluxo Operacional. -->
 
   </div>
 </div>
@@ -3561,12 +3541,30 @@ function parsePaste(){
     // ── Padrão 0: "N VOLUMES ... DIM AxBxC" ou "N VOL ... AxBxC" ──
     // Ex: "27 VOLUMES 1375,00 KG - DIM 50x40x30"
     // Ex: "5 VOL 162kg DIM 80x60x35"
+    // Corrigido em 02/12/2026 — "2VOL 21KG - 57X49X38 - 40X30X23" virava
+    // 3 volumes (2× a 1ª medida + a 2ª solta). Quando a linha lista
+    // VÁRIAS medidas depois de "N VOL", cada medida é UM volume; se
+    // listou menos medidas que N, a última se repete até completar N.
     const reVolWord = /\b(\d+)\s*(?:volumes?|vols?|volumes?|caixas?|cx|pcs?|peças?)\b[^\n]*?\b(\d+)\s*[xX×]\s*(\d+)\s*[xX×]\s*(\d+)/gi;
+    const reDimSolta = /\b(\d+)\s*[xX×]\s*(\d+)\s*[xX×]\s*(\d+)\b/g;
     for(const m of [...resto.matchAll(reVolWord)]){
       const rep=parseInt(m[1]), a=parseInt(m[2]), b=parseInt(m[3]), c=parseInt(m[4]);
       if(rep >= 1 && rep <= 999 && a >= 1 && b >= 1 && c >= 1){
-        for(let i=0;i<rep;i++) dims.push({a,b,c});
-        multiRanges.push([m.index, m.index + m[0].length]);
+        // Medidas extras depois desta, até o próximo "N VOL" (se houver)
+        const fimMatch = m.index + m[0].length;
+        const proxVol = resto.slice(fimMatch).search(/\b\d+\s*(?:volumes?|vols?|caixas?|cx|pcs?|peças?)\b/i);
+        const fimTrecho = proxVol >= 0 ? fimMatch + proxVol : resto.length;
+        const extras = [...resto.slice(fimMatch, fimTrecho).matchAll(reDimSolta)]
+          .map(x => ({a:parseInt(x[1]), b:parseInt(x[2]), c:parseInt(x[3])}))
+          .filter(d => d.a >= 1 && d.b >= 1 && d.c >= 1);
+        if(extras.length && extras.length + 1 <= rep){
+          const lista = [{a,b,c}, ...extras];
+          for(let i=0;i<rep;i++) dims.push(lista[Math.min(i, lista.length-1)]);
+          multiRanges.push([m.index, fimTrecho]);
+        } else {
+          for(let i=0;i<rep;i++) dims.push({a,b,c});
+          multiRanges.push([m.index, fimMatch]);
+        }
       }
     }
 
@@ -6259,7 +6257,8 @@ function quadroRender(){
   document.getElementById('quadro-cnt-campo').textContent=campo.length;
   document.getElementById('quadro-cnt-pend').textContent=pend.length;
   document.getElementById('quadro-cnt-aviso-op').textContent=avisosOp.length;
-  document.getElementById('quadro-cnt-alerta-fluxo').textContent=alertasFluxo.length;
+  const cntAlertaEl = document.getElementById('quadro-cnt-alerta-fluxo'); // removido do Quadro em 02/12/2026
+  if (cntAlertaEl) cntAlertaEl.textContent=alertasFluxo.length;
 
   quadroRenderCol('quadro-col-campo', campo);
   quadroRenderCol('quadro-col-pend',  pend);
@@ -6267,7 +6266,7 @@ function quadroRender(){
   // trabalho de verdade, permanente). "Alertas do Fluxo" usa o modo
   // autoDismiss (fecha sozinho ao passar o mouse/clicar).
   quadroRenderCol('quadro-col-aviso-op', avisosOp, false);
-  quadroRenderCol('quadro-col-alerta-fluxo', alertasFluxo, true);
+  if (document.getElementById('quadro-col-alerta-fluxo')) quadroRenderCol('quadro-col-alerta-fluxo', alertasFluxo, true);
 }
 
 function quadroRenderCol(elId, items, autoDismiss){
@@ -8990,6 +8989,11 @@ function relRegistrarAlerta(icone, msg, linha, setor) {
 // de rede aqui não pode derrubar o resto do fluxo de alerta (sino/
 // cartão já foram atualizados antes desta chamada) — só loga e segue.
 async function relPostarAvisoQuadro(titulo, prioridade, equipe) {
+  // Desligado em 02/12/2026 — a pedido do cliente ("tire e apague da aba
+  // Quadros os alertas do fluxo"). Os alertas seguem no sino e nos
+  // cartões da Fluxo Operacional (relRegistrarAlerta); só não viram
+  // mais aviso automático no Quadro de Informações.
+  return;
   try {
     await fetch(`${SB_URL}/rest/v1/quadro_avisos`, {
       method: 'POST',
@@ -9767,7 +9771,14 @@ function relPreencherCampoForm(id, valor) {
 // COLETA — pra não misturar uma viagem antiga do mesmo motorista com a
 // de hoje) e juntar os containers de todas elas, até o limite de 4 que
 // o formulário de Container já suporta.
+// Seleção em lote (02/12/2026): quando o usuário marca vários processos
+// no Fluxo por Setor e clica "Checklist"/"Programação" na barra de
+// seleção, o grupo é exatamente o que foi marcado (ver v2ChecklistLote /
+// v2ProgramacaoLote), não o agrupamento automático por motorista.
+let relGrupoForcado = null;
+
 function relEncontrarProcessosDoMesmoMotorista(r) {
+  if (Array.isArray(relGrupoForcado) && relGrupoForcado.length) return relGrupoForcado;
   const motorista = relNormStatus(relTodosBuscar(r._todos, 'MOTORISTA'));
   if (!motorista) return [r];
   const mesmaData = !!r.dataCarregamento;
@@ -10103,11 +10114,28 @@ function relExtrairDimensoesTexto(texto) {
   const NUM = '(\\d+(?:,\\d+)?)'; // inteiro (cm) OU com vírgula decimal (metros)
 
   const reVolWord = new RegExp('\\b(\\d+)\\s*(?:volumes?|vols?|caixas?|cx|pcs?|peças?)\\b[^\\n]*?\\b' + NUM + '\\s*[xX×]\\s*' + NUM + '\\s*[xX×]\\s*' + NUM, 'gi');
+  // Corrigido em 02/12/2026 — mesma regra do parsePaste: "2VOL ... 57X49X38
+  // - 40X30X23" são 2 volumes (1 de cada medida), não 3.
+  const reDimSolta = new RegExp('\\b' + NUM + '\\s*[xX×]\\s*' + NUM + '\\s*[xX×]\\s*' + NUM + '\\b', 'g');
   for (const m of [...linha.matchAll(reVolWord)]) {
     const rep = parseInt(m[1]), a = relParseNumDimensao(m[2]), b = relParseNumDimensao(m[3]), c = relParseNumDimensao(m[4]);
     if (rep >= 1 && rep <= 999 && a >= 1 && b >= 1 && c >= 1) {
-      for (let i = 0; i < rep; i++) dims.push({ comp: a, larg: b, alt: c });
-      multiRanges.push([m.index, m.index + m[0].length]);
+      const fimMatch = m.index + m[0].length;
+      const proxVol = linha.slice(fimMatch).search(/\b\d+\s*(?:volumes?|vols?|caixas?|cx|pcs?|peças?)\b/i);
+      const fimLinha = linha.indexOf('\n', fimMatch);
+      let fimTrecho = proxVol >= 0 ? fimMatch + proxVol : linha.length;
+      if (fimLinha >= 0 && fimLinha < fimTrecho) fimTrecho = fimLinha;
+      const extras = [...linha.slice(fimMatch, fimTrecho).matchAll(reDimSolta)]
+        .map(x => ({ comp: relParseNumDimensao(x[1]), larg: relParseNumDimensao(x[2]), alt: relParseNumDimensao(x[3]) }))
+        .filter(d => d.comp >= 1 && d.larg >= 1 && d.alt >= 1);
+      if (extras.length && extras.length + 1 <= rep) {
+        const lista = [{ comp: a, larg: b, alt: c }, ...extras];
+        for (let i = 0; i < rep; i++) dims.push(lista[Math.min(i, lista.length - 1)]);
+        multiRanges.push([m.index, fimTrecho]);
+      } else {
+        for (let i = 0; i < rep; i++) dims.push({ comp: a, larg: b, alt: c });
+        multiRanges.push([m.index, fimMatch]);
+      }
     }
   }
 
@@ -13271,6 +13299,8 @@ function v2MontarDock() {
       <button class="d-btn" onclick="v2ToggleMenuCopiar(event)" title="Copiar as linhas selecionadas">⧉ <span class="d-lbl">Copiar</span></button>
       <button class="d-btn" onclick="v2AbrirConformidadeCompleta()" title="Abrir a Conformidade completa com estes processos">📐 <span class="d-lbl">Conformidade</span></button>
       <button class="d-btn" onclick="relAbrirLoteMotorista()" title="Vincular o mesmo motorista a todos">🚚 <span class="d-lbl">Motorista</span></button>
+      <button class="d-btn" onclick="v2ChecklistLote()" title="Criar um Checklist com todos os processos selecionados">✅ <span class="d-lbl">Checklist</span></button>
+      <button class="d-btn" onclick="v2ProgramacaoLote()" title="Criar a Programação com todos os processos selecionados">💬 <span class="d-lbl">Programação</span></button>
       <button class="d-btn d-x" onclick="relLimparSelecaoLote()" title="Limpar seleção">✕</button>
     </div>
     <div class="dock-menu" id="v2-dock-menu">
@@ -13284,6 +13314,59 @@ function v2MontarDock() {
     if (m && m.classList.contains('open') && !e.target.closest('#v2-dock-menu') && !e.target.closest('[onclick^="v2ToggleMenuCopiar"]')) m.classList.remove('open');
   });
 }
+// ── Checklist / Programação com vários processos (02/12/2026) ─────────
+// Pedido do cliente: "no Fluxo por Setor, quero poder selecionar vários
+// processos e criar o checklist e programação". Reaproveita os mesmos
+// preenchedores de 1 processo (relGerarChecklistDeProcesso /
+// relGerarProgramacaoWhatsApp), forçando o grupo = selecionados.
+function v2JuntarUnicos(valores) {
+  return [...new Set(valores.map(v => String(v || '').trim()).filter(Boolean))].join(' / ');
+}
+function v2ChecklistLote() {
+  const sel = v2Selecionados();
+  if (!sel.length) { toastMsg('⚠️ Marque ao menos 1 processo.'); return; }
+  const i0 = relRegistros.indexOf(sel[0]);
+  relGrupoForcado = sel;
+  try { relGerarChecklistDeProcesso(i0); } finally { relGrupoForcado = null; }
+  if (sel.length > 1) {
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+    set('ck-cliente', v2JuntarUnicos(sel.map(r => r.cliente)));
+    set('ck-terminal', v2JuntarUnicos(sel.map(r => r.localColeta)));
+    toastMsg(`✅ Checklist com ${sel.length} processos — confira motorista/placa/data (vieram do 1º selecionado) e gere o PDF.`);
+  }
+}
+function v2ProgramacaoLote() {
+  const sel = v2Selecionados();
+  if (!sel.length) { toastMsg('⚠️ Marque ao menos 1 processo.'); return; }
+  const tipo0 = relDeterminarTipoCarga(sel[0]);
+  const mesmos = sel.filter(r => relDeterminarTipoCarga(r) === tipo0);
+  const ignorados = sel.length - mesmos.length;
+  const i0 = relRegistros.indexOf(mesmos[0]);
+  relGrupoForcado = mesmos;
+  try { relGerarProgramacaoWhatsApp(i0); } finally { relGrupoForcado = null; }
+
+  const avisos = [];
+  if (tipo0 === 'container') {
+    if (mesmos.length > 4) avisos.push(`o formulário de Container aceita até 4 — entraram os 4 primeiros de ${mesmos.length}`);
+  } else if (mesmos.length > 1) {
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+    const col = (r, nome) => relTodosBuscar(r._todos || {}, nome);
+    set('s-cli', v2JuntarUnicos(mesmos.map(r => r.cliente)));
+    set('s-coleta', v2JuntarUnicos(mesmos.map(r => r.localColeta)));
+    set('s-lent', v2JuntarUnicos(mesmos.map(r => r.localEntrega)));
+    set('s-end', v2JuntarUnicos(mesmos.map(r => r.localEntrega)));
+    set('s-docs', v2JuntarUnicos(mesmos.map(r => col(r, 'BLOCO DE NOTAS'))));
+    set('s-dim', mesmos.map(r => {
+      const v = String(col(r, 'VOLUME') || '').trim();
+      return v ? ((r.referencia ? r.referencia + ': ' : '') + v) : '';
+    }).filter(Boolean).join(' | '));
+    const pesoTotal = mesmos.reduce((s, r) => s + (relExtrairPesoTexto(col(r, 'PESO (KG)')) || 0), 0);
+    if (pesoTotal > 0) set('s-peso', pesoTotal.toLocaleString('pt-BR'));
+  }
+  if (ignorados) avisos.push(`${ignorados} processo(s) de outro tipo de carga ficaram de fora — gere a programação deles separado`);
+  toastMsg(`💬 Programação com ${Math.min(mesmos.length, tipo0 === 'container' ? 4 : mesmos.length)} processo(s)` + (avisos.length ? ' — ⚠️ ' + avisos.join('; ') : '. Confira e clique em "Gerar Programação".'));
+}
+
 function v2ToggleMenuCopiar(ev) { ev.stopPropagation(); document.getElementById('v2-dock-menu').classList.toggle('open'); }
 function v2RenderDock() {
   v2MontarDock();
@@ -16409,6 +16492,183 @@ document.addEventListener('keydown', e => {
   }
 })();
 
+</script>
+<script>
+// ═══ Auditoria do Fluxo — "quem excluiu" (02/12/2026) ═════════════════
+// Pedido do cliente: "quero poder ver quem excluiu alguma informação do
+// fluxo". Grava em public.fluxo_auditoria (Supabase — só INSERT/SELECT,
+// ninguém edita nem apaga o histórico) toda vez que, PELO SISTEMA:
+//   • um processo é excluído (acao excluirLinha);
+//   • um campo que tinha valor é salvo vazio (editarLinha /
+//     editarVariasLinhas — modal, edição na tabela ou em lote).
+// O que é apagado DIRETO NA PLANILHA é registrado pelo Código.gs
+// (onEdicaoPlanilha), com o e-mail Google de quem editou.
+function audUsuario() {
+  const u = (typeof AR_AUTH !== 'undefined' && AR_AUTH.user) || {};
+  let nome = '';
+  try { nome = arNomeUsuario(); } catch (e) {}
+  return { usuario_email: u.email || null, usuario_nome: nome || null };
+}
+function audTexto(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).trim();
+}
+function audValorAntigo(r, campo) {
+  if (!r) return '';
+  if (r[campo] !== undefined && audTexto(r[campo]) !== '') return audTexto(r[campo]);
+  const t = r._todos || {};
+  if (t[campo] !== undefined) return audTexto(t[campo]);
+  const alvo = relNormStatus(campo);
+  for (const k of Object.keys(t)) if (relNormStatus(k) === alvo) return audTexto(t[k]);
+  return '';
+}
+function audRegistro(linha) {
+  if (typeof relEdtRegistroAtual !== 'undefined' && relEdtRegistroAtual && relEdtRegistroAtual._linha === linha) return relEdtRegistroAtual;
+  return (relRegistros || []).find(r => r._linha === linha) || null;
+}
+async function audGravar(eventos) {
+  if (!eventos.length) return;
+  try {
+    const u = audUsuario();
+    await fetch(`${SB_URL}/rest/v1/fluxo_auditoria`, {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(eventos.map(e => Object.assign({ origem: 'sistema' }, u, e))),
+    });
+  } catch (e) {
+    console.warn('Auditoria: falha ao gravar', e);
+  }
+}
+function audEventosDoCorpo(body) {
+  const ev = [];
+  if (!body) return ev;
+  if (body.acao === 'excluirLinha') {
+    const r = audRegistro(body.linha);
+    ev.push({
+      acao: 'excluiu_processo', linha: body.linha,
+      cliente: r ? audTexto(r.cliente) : null, referencia: r ? audTexto(r.referencia) : null,
+      detalhes: r ? { status: r.status || '', local_coleta: r.localColeta || '', local_entrega: r.localEntrega || '', todos: r._todos || {} } : null,
+    });
+  }
+  const linhas = body.acao === 'editarLinha' ? [{ linha: body.linha, campos: body.campos }]
+    : body.acao === 'editarVariasLinhas' ? (body.linhas || []) : [];
+  linhas.forEach(item => {
+    const r = audRegistro(item.linha);
+    Object.entries(item.campos || {}).forEach(([campo, novo]) => {
+      if (audTexto(novo) !== '') return;
+      const antigo = audValorAntigo(r, campo) || ((typeof relEdtOriginais !== 'undefined' && relEdtRegistroAtual && relEdtRegistroAtual._linha === item.linha) ? audTexto(relEdtOriginais[campo]) : '');
+      if (!antigo) return;
+      ev.push({
+        acao: 'apagou_campo', linha: item.linha, campo, valor_antigo: antigo, valor_novo: '',
+        cliente: r ? audTexto(r.cliente) : null, referencia: r ? audTexto(r.referencia) : null,
+      });
+    });
+  });
+  return ev;
+}
+(function () {
+  const _orig = relChamarGasViaFormulario;
+  relChamarGasViaFormulario = async function (url, body) {
+    const eventos = audEventosDoCorpo(body); // captura ANTES (o registro ainda está na tela)
+    const dados = await _orig.apply(this, arguments);
+    if (dados && !dados.erro) audGravar(eventos);
+    return dados;
+  };
+})();
+
+// ── Tela "🕵️ Histórico de exclusões" ─────────────────────────────────
+const AUD_ROTULO = { excluiu_processo: '🗑️ Excluiu processo', apagou_campo: '✂️ Apagou campo', removeu_linhas: '🗑️ Removeu linha(s) na planilha' };
+let audDados = [];
+function audMontarModal() {
+  if (document.getElementById('modal-auditoria')) return;
+  const m = document.createElement('div');
+  m.id = 'modal-auditoria';
+  m.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10010;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;';
+  m.innerHTML = `
+    <div style="background:var(--s1);border:1px solid var(--border);border-radius:16px;padding:18px;width:100%;max-width:1100px;margin-top:20px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+        <div style="font-size:14px;font-weight:800;color:var(--text);">🕵️ Histórico de exclusões do Fluxo</div>
+        <button onclick="document.getElementById('modal-auditoria').style.display='none'" style="background:var(--s2);border:none;border-radius:8px;padding:5px 10px;color:var(--text2);cursor:pointer;">✕</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:10px;">Quem excluiu processo ou apagou informação — pelo sistema ou direto na planilha. Este histórico não pode ser editado nem apagado.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <input id="aud-filtro" type="search" placeholder="Filtrar: pessoa, cliente, referência, campo, valor…" oninput="audRender()" style="flex:1;min-width:220px;background:var(--bg);border:1.5px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-size:12px;">
+        <select id="aud-origem" onchange="audRender()" style="background:var(--bg);border:1.5px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text2);font-size:12px;">
+          <option value="">Sistema e planilha</option><option value="sistema">Só pelo sistema</option><option value="planilha">Só na planilha</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="audCarregar()">↻ Atualizar</button>
+      </div>
+      <div id="aud-info" style="font-size:11px;color:var(--text3);margin-bottom:6px;"></div>
+      <div class="tw" style="max-height:65vh;overflow:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:11px;">
+          <thead><tr style="text-align:left;color:var(--text3);position:sticky;top:0;background:var(--s1);">
+            <th style="padding:6px;">Quando</th><th style="padding:6px;">Quem</th><th style="padding:6px;">Onde</th><th style="padding:6px;">O quê</th>
+            <th style="padding:6px;">Processo</th><th style="padding:6px;">Campo</th><th style="padding:6px;">Valor apagado</th>
+          </tr></thead>
+          <tbody id="aud-tbody"></tbody>
+        </table>
+      </div>
+    </div>`;
+  document.body.appendChild(m);
+}
+async function audAbrir() {
+  audMontarModal();
+  document.getElementById('modal-auditoria').style.display = 'flex';
+  await audCarregar();
+}
+async function audCarregar() {
+  const info = document.getElementById('aud-info');
+  if (info) info.textContent = '⏳ Carregando...';
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/fluxo_auditoria?select=*&order=criado_em.desc&limit=1000`, {
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store',
+    });
+    audDados = r.ok ? await r.json() : [];
+    if (!r.ok && info) info.textContent = '⚠️ Não consegui ler o histórico (' + r.status + ').';
+  } catch (e) {
+    audDados = [];
+    if (info) info.textContent = '⚠️ Não consegui ler o histórico.';
+  }
+  audRender();
+}
+function audRender() {
+  const tb = document.getElementById('aud-tbody');
+  if (!tb) return;
+  const termos = relNormStatus((document.getElementById('aud-filtro') || {}).value || '').split(' ').filter(Boolean);
+  const origem = (document.getElementById('aud-origem') || {}).value || '';
+  const lista = audDados.filter(a => {
+    if (origem && a.origem !== origem) return false;
+    if (!termos.length) return true;
+    const t = relNormStatus([a.usuario_nome, a.usuario_email, a.cliente, a.referencia, a.campo, a.valor_antigo, a.linha].join(' '));
+    return termos.every(x => t.includes(x));
+  });
+  const info = document.getElementById('aud-info');
+  if (info) info.textContent = audDados.length ? `${lista.length} de ${audDados.length} registro(s) — mais recentes primeiro.` : 'Nenhuma exclusão registrada ainda (o registro começou em 02/12/2026).';
+  tb.innerHTML = lista.map(a => {
+    const quando = new Date(a.criado_em).toLocaleString('pt-BR');
+    const quem = escH(a.usuario_nome || a.usuario_email || 'não identificado') + (a.usuario_email && a.usuario_nome ? `<div style="color:var(--text3);font-size:10px;">${escH(a.usuario_email)}</div>` : '');
+    const proc = [a.cliente, a.referencia].filter(Boolean).map(escH).join(' · ') + (a.linha ? ` <span style="color:var(--text3);">(linha ${a.linha})</span>` : '');
+    return `<tr style="border-top:1px solid var(--border);vertical-align:top;">
+      <td style="padding:6px;white-space:nowrap;">${escH(quando)}</td>
+      <td style="padding:6px;">${quem}</td>
+      <td style="padding:6px;">${a.origem === 'planilha' ? '📄 Planilha' : '💻 Sistema'}</td>
+      <td style="padding:6px;white-space:nowrap;">${escH(AUD_ROTULO[a.acao] || a.acao)}</td>
+      <td style="padding:6px;">${proc || '—'}</td>
+      <td style="padding:6px;">${escH(a.campo || '—')}</td>
+      <td style="padding:6px;color:var(--red);">${escH(a.valor_antigo || '') || '—'}</td>
+    </tr>`;
+  }).join('');
+}
+(function () {
+  const alvo = document.querySelector('#rel-toolbar .tb-right');
+  if (!alvo) return;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn btn-ghost btn-sm';
+  b.title = 'Ver quem excluiu processos ou apagou informações do Fluxo';
+  b.textContent = '🕵️ Exclusões';
+  b.onclick = audAbrir;
+  alvo.appendChild(b);
+})();
 </script>
 </body>
 </html>
