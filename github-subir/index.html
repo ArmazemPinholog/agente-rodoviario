@@ -5661,87 +5661,9 @@ async function ckGerarPDF(){
       btn.innerHTML = orig; btn.disabled = false; return;
     }
 
-    // Chama a API Claude para gerar o código Python do PDF
-    const key = getGeminiKey();
-    if(!key){ abrirConfigIA(); btn.innerHTML=orig; btn.disabled=false; return; }
-
-    const linhasJson = JSON.stringify(linhas);
-    const prompt = `Gere um script Python COMPLETO que cria um PDF de checklist de coleta profissional para uma transportadora chamada PINHOLOG usando reportlab.
-
-DADOS:
-- Cliente: ${cliente}
-- Motorista: ${motorista || '(campo em branco)'}
-- Placa: ${placa || '(campo em branco)'}
-- Container/Veículo: ${container || '(campo em branco)'}
-- Terminal/Local: ${terminal || '(campo em branco)'}
-- Data: ${data}
-- Observações: ${obs || '(nenhuma)'}
-- Linhas da tabela (JSON - [processo, DI, qtd, NF, qtd_coletada, qtd_descarga]):
-${linhasJson}
-
-REQUISITOS DO PDF:
-1. Pagesize A4, margens 15mm
-2. Header: à esquerda "PINHOLOG" em laranja (#F97316) bold grande + "Transportadora" em cinza pequeno. À direita "CHECKLIST DE COLETA" em azul escuro (#0A1628) + data
-3. Linha divisória cyan (#06B6D4) após o header
-4. Bloco de info: CLIENTE | MOTORISTA | PLACA | CONTAINER/VEÍCULO | TERMINAL | DATA — em grade com fundo cinza claro
-5. Tabela principal com colunas: Nº PROCESSO | DI | QTD | NF/DANFE | QTD COLETADA | QTD DESCARGA
-   - Header da tabela: fundo azul escuro (#0A1628), texto branco, bold
-   - Linhas alternadas branco/#F1F5F9
-   - Borda leve #CBD5E1
-   - Colunas QTD COLETADA e QTD DESCARGA: fundo ligeiramente esverdeado (#F0FDF4) para preenchimento manual
-6. Se houver observações, adiciona bloco "OBSERVAÇÕES" após a tabela
-7. Área de assinaturas: Conferente | Motorista | Responsável Terminal
-8. Rodapé com "PINHOLOG — Operações Logísticas" e número de página
-9. Salva em /tmp/checklist_pinholog.pdf
-10. IMPORTANTE: não use caracteres Unicode especiais nos textos. Use apenas ASCII e latin-1.
-
-Responda APENAS com o código Python puro, sem markdown, sem explicações, sem backticks.`;
-
-    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=' + key, {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({
-        contents:[{parts:[{text:prompt}]}],
-        generationConfig:{maxOutputTokens:4096, temperature:0.1}
-      })
-    });
-    const d = await resp.json();
-    if(d.error) throw new Error(d.error.message);
-
-    let pyCode = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    // Remove possíveis backticks que o modelo mandou
-    pyCode = pyCode.replace(/^```python\n?/,'').replace(/^```\n?/,'').replace(/```$/,'').trim();
-
-    if(!pyCode || pyCode.length < 100) throw new Error('Código Python vazio ou inválido.');
-
-    // Envia para a API Claude para executar o Python e retornar o PDF em base64
-    const execResp = await fetch('https://api.anthropic.com/v1/messages', {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({
-        model:'claude-sonnet-4-20250514',
-        max_tokens:4096,
-        messages:[{
-          role:'user',
-          content:`Execute este código Python que gera um PDF com reportlab e retorne o arquivo PDF gerado em base64.
-
-O código salva o PDF em /tmp/checklist_pinholog.pdf.
-Após executar, leia o arquivo e retorne APENAS o base64 do PDF, sem nenhum outro texto.
-
-CÓDIGO:
-${pyCode}`
-        }],
-        tools:[{
-          type:'computer_20250124',
-          name:'computer',
-          display_width_px:1024,
-          display_height_px:768
-        }]
-      })
-    });
-
-    // Se Claude não tiver como executar Python, usa abordagem alternativa
-    // Gera PDF diretamente no browser com jsPDF
+    // 03/12/2026 — o PDF é montado direto no navegador (jsPDF). Antes
+    // passava por duas chamadas de IA que nunca eram usadas no resultado
+    // (só gastavam tempo e cota) — removidas.
     await ckGerarPDFBrowser(linhas, {cliente,motorista,placa,container,terminal,data,obs});
 
   } catch(e){
@@ -5940,6 +5862,9 @@ async function ckGerarPDFBrowser(linhas, info){
     doc.setFontSize(7.5); doc.setFont('helvetica','normal'); doc.setTextColor(100,116,139);
     doc.text(lbl, ax+assW/2, y+15, {align:'center'});
   });
+
+  // ── PÁGINA DO DESENHO 3D (03/12/2026) — "como a carga deve ficar no caminhão"
+  if (window.ckPaginaDesenho) { try { window.ckPaginaDesenho(doc, { W, ML, MR, MT, CW, AZUL, CYAN }); } catch (e) { console.warn('[ck3d] pdf', e); } }
 
   // ── RODAPÉ ───────────────────────────────────
   const np=doc.internal.getNumberOfPages();
@@ -16726,6 +16651,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   const VG = () => (typeof allocViagens !== 'undefined' ? allocViagens : []);
   const fmt = (n, d = 0) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
   const ENT_CORES = ['#3b82f6', '#f97316', '#10b981', '#a855f7', '#ef4444', '#eab308', '#06b6d4', '#ec4899', '#84cc16', '#f43f5e'];
+  window.v3dCoresEntrega = ENT_CORES;
   const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
   const nomeGrupo = gi => {
     const cg = window.confGrupoNomes, ta = document.getElementById('paste-input');
@@ -16968,6 +16894,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   .v3d-side{right:104px;top:60px;bottom:64px;width:290px;padding:12px;overflow-y:auto;display:none;font-size:12px;z-index:3;}
   .v3d-stage.side-on .v3d-side{display:block;}
   .v3d-side label{text-transform:none!important;letter-spacing:normal!important;font-weight:500;color:inherit!important;}
+  .v3d-ctx .v3d-ent select,.v3d-ctx .v3d-ent label,.v3d-ctx .v3d-ent-nota{display:none!important;}
   .v3d-side h5{margin:12px 0 6px;font-size:10px;text-transform:uppercase;letter-spacing:1.1px;color:#8c99aa;font-weight:700;}
   .v3d-side h5:first-child{margin-top:0;}
   .v3d-kv{display:flex;justify-content:space-between;gap:8px;padding:2px 0;}
@@ -17127,10 +17054,11 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
 
   // ═════════════ CENA ═════════════
-  function criarCena(host, viagem, vi, semAnim) {
+  function criarCena(host, viagem, vi, semAnim, ctx) {
+    ctx = ctx || null;
     const T = THREE;
     const claro = document.documentElement.getAttribute('data-theme') === 'light';
-    const veic = V() || {};
+    const veic = (ctx && ctx.veic) || V() || {};
     const vid = veic.id || 'carreta';
     const vnome = veic.n || 'Carreta';
     const bau = viagem.bau;
@@ -17143,14 +17071,15 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const placed = viagem.res.placed.slice();
     const fora = viagem.res.unplaced.length;
     const pesoMax = veic.maxKg || 0;
-    const perigosa = !!document.getElementById('danger-chk')?.checked;
+    const perigosa = ctx ? !!ctx.perigosa : !!document.getElementById('danger-chk')?.checked;
     const grupos = [...new Set(placed.map(p => p.grupo || 0))].sort((a, b) => a - b);
-    const nGruposTot = (typeof parsedGroups !== 'undefined' ? parsedGroups.length : 1) || 1;
+    const nGruposTot = ctx ? (ctx.nGrupos || 1) : ((typeof parsedGroups !== 'undefined' ? parsedGroups.length : 1) || 1);
+    const nomeG = gi => (ctx && ctx.nomes && ctx.nomes[gi]) || (ctx ? 'Grupo ' + (gi + 1) : nomeGrupo(gi));
     const corEntrega = gi => ENT_CORES[gi % ENT_CORES.length];
 
     host.innerHTML = '';
     const stage = document.createElement('div');
-    stage.className = 'v3d-stage' + (claro ? ' claro' : '');
+    stage.className = 'v3d-stage' + (claro ? ' claro' : '') + (ctx && !ctx.onGrupo ? ' v3d-ctx' : '');
     host.appendChild(stage);
 
     // 04/12/2026 — no celular (iPhone) a sombra é calculada com precisão menor e
@@ -17482,15 +17411,15 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const dimTxt = [bau.c, bau.l, bau.a].map(x => (x / 100).toFixed(2).replace('.', ',')).join(' × ') + ' m';
     const curtos = { fiorino: 'Fiorino', van: 'Van', vuc: 'VUC', caminhao34: '3/4', toco: 'Toco', truck: 'Truck', carreta: 'Carreta', gb: 'Grade baixa', bitrem: 'Bitrem', rodotrem: 'Rodotrem', prancha: 'Prancha', cont20: "Cont. 20'", cont40: "Cont. 40'", cont40hc: "Cont. 40' HC" };
     const veicBtns = VEICS.filter(v => BAU[v.id]).map(v => `<button class="v3b${v.id === vid ? ' on' : ''}" data-veic="${v.id}" title="${v.n} · interno ${[BAU[v.id].c, BAU[v.id].l, BAU[v.id].a].map(x => (x / 100).toFixed(2).replace('.', ',')).join(' × ')} m · ${fmt(v.maxKg)} kg">${curtos[v.id] || v.n}</button>`).join('');
-    const nViag = VG().length;
+    const nViag = ctx ? (ctx.nViag || 1) : VG().length;
     const res = viagem.res;
-    const flags = gi => confGrupoFlags[gi] || {};
+    const flags = gi => (ctx ? null : confGrupoFlags[gi]) || {};
     const entregaDe = gi => flags(gi).entrega || gi + 1;
     const entregasHtml = grupos.map(gi => {
       const doGrupo = placed.filter(p => (p.grupo || 0) === gi);
       const kg = doGrupo.reduce((s, p) => s + (p.peso || 0), 0);
       const opts = Array.from({ length: Math.max(nGruposTot, entregaDe(gi)) }, (_, k) => `<option value="${k + 1}"${k + 1 === entregaDe(gi) ? ' selected' : ''}>${k + 1}ª entrega</option>`).join('');
-      return `<div class="v3d-ent"><div class="v3d-ent-top"><i style="background:${corEntrega(gi)}"></i><b title="${esc(nomeGrupo(gi))}">${esc(nomeGrupo(gi))}</b><select data-grp="${gi}" data-campo="entrega">${opts}</select></div>
+      return `<div class="v3d-ent"><div class="v3d-ent-top"><i style="background:${corEntrega(gi)}"></i><b title="${esc(nomeG(gi))}">${esc(nomeG(gi))}</b><select data-grp="${gi}" data-campo="entrega">${opts}</select></div>
         <small>${doGrupo.length} vol · ${fmt(kg)} kg</small>
         <label><input type="checkbox" data-grp="${gi}" data-campo="naoEmp"${flags(gi).naoEmp ? ' checked' : ''}>🚫 Não empilhar</label><label><input type="checkbox" data-grp="${gi}" data-campo="fragil"${flags(gi).fragil ? ' checked' : ''}>🥚 Frágil (por cima)</label></div>`;
     }).join('');
@@ -17527,7 +17456,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         <h5>🎨 Entregas e restrições</h5>
         <div class="v3d-seg" style="margin-bottom:8px;"><button class="v3b${modoCor === 'papelao' ? ' on' : ''}" data-cor="papelao">Papelão</button><button class="v3b${modoCor === 'entrega' ? ' on' : ''}" data-cor="entrega">Cor por entrega</button></div>
         ${entregasHtml}
-        <div style="font-size:10.5px;color:#8c99aa;">A última entrega vai para o fundo do baú; a 1ª fica perto da porta.</div>
+        <div class="v3d-ent-nota" style="font-size:10.5px;color:#8c99aa;">A última entrega vai para o fundo do baú; a 1ª fica perto da porta.</div>
         <h5>🩻 Raio-X</h5>
         <div class="v3d-kv"><span>Carroceria</span><b data-s="opac">${opacidadeCarroceria}%</b></div>
         <input type="range" min="0" max="100" value="${opacidadeCarroceria}" data-r="opac">
@@ -17608,7 +17537,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
 
     stage.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.dataset.veic) { if (b.dataset.veic !== vid) v3dTrocarVeiculo(b.dataset.veic); return; }
+      if (b.dataset.veic) { if (b.dataset.veic !== vid) { if (ctx && ctx.onVeiculo) ctx.onVeiculo(b.dataset.veic); else if (!ctx) v3dTrocarVeiculo(b.dataset.veic); } return; }
       if (b.dataset.cam) { controls.autoRotate = false; const g = $('[data-a=girar]'); if (g) g.classList.remove('on'); irPara(b.dataset.cam); }
       if (b.dataset.v) { velocidade = +b.dataset.v; stage.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); }
       if (b.dataset.cor) { modoCor = b.dataset.cor; stage.querySelectorAll('[data-cor]').forEach(x => x.classList.toggle('on', x === b)); aplicarCores(); }
@@ -17644,7 +17573,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         const gi = +t.dataset.grp, campo = t.dataset.campo;
         const valor = campo === 'entrega' ? +t.value : t.checked;
         window.__v3dPainelAberto = true;
-        v3dAlterarGrupo(gi, campo, valor);
+        if (ctx) { if (ctx.onGrupo) ctx.onGrupo(gi, campo, valor); } else v3dAlterarGrupo(gi, campo, valor);
       }
     });
 
@@ -17661,7 +17590,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       if (!hit) { tip.style.display = 'none'; return; }
       const p = hit.object.userData.p;
       tip.innerHTML = '<b>' + p.label + '</b> · ' + p.origComp + '×' + p.origLarg + '×' + p.origAlt + ' cm · ' + fmt(p.peso) + ' kg · camada ' + ((p.layer || 0) + 1) +
-        (nGruposTot > 1 ? '<br><span style="color:' + corEntrega(p.grupo || 0) + '">■</span> ' + esc(nomeGrupo(p.grupo || 0)) + ' · ' + entregaDe(p.grupo || 0) + 'ª entrega' : '') +
+        (nGruposTot > 1 ? '<br><span style="color:' + corEntrega(p.grupo || 0) + '">■</span> ' + esc(nomeG(p.grupo || 0)) + ' · ' + entregaDe(p.grupo || 0) + 'ª entrega' : '') +
         (p.naoEmp ? ' · 🚫 não empilhar' : '') + (p.fragil ? ' · 🥚 frágil' : '');
       tip.style.display = 'block';
       let x = ev.clientX - r.left + 14; const y = ev.clientY - r.top + 14;
@@ -17714,16 +17643,28 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       renderer.dispose(); if (renderer.forceContextLoss) renderer.forceContextLoss();
       if (cenas[vi] && cenas[vi].destruir === destruir) delete cenas[vi];
     }
-    return { destruir };
+    function foto(preset) {
+      if (tAnim < total) pular();
+      livreGrupo.visible = false; if (cg && cg.obj) cg.obj.visible = false;
+      const w0 = stage.clientWidth, h0 = stage.clientHeight;
+      renderer.setSize(1400, 820, false); camera.aspect = 1400 / 820; camera.fov = 38; camera.updateProjectionMatrix();
+      tween = null; irPara(preset || 'tres4', true);
+      luzes.forEach(l => l.visible = camera.position.y <= 9.6);
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL('image/jpeg', 0.9);
+      renderer.setSize(w0, h0, false); camera.aspect = w0 / h0; ajustar(); irPara('tres4', true); atualizarExtras();
+      return url;
+    }
+    return { destruir, foto, lista: () => lista.map(b => b.p) };
   }
 
-  window.v3dLimpar = function () { Object.keys(cenas).forEach(k => { try { cenas[k].destruir(); } catch (e) {} delete cenas[k]; }); };
+  window.v3dLimpar = function () { Object.keys(cenas).filter(k => !k.startsWith("x:")).forEach(k => { try { cenas[k].destruir(); } catch (e) {} delete cenas[k]; }); };
 
   window.v3dMostrar = function (vi, forcar) {
     const host = document.getElementById('v3d-' + vi);
     const viagem = VG()[vi];
     if (!host || !viagem) return;
-    Object.keys(cenas).forEach(k => { if (+k !== vi || forcar) { cenas[k].destruir(); delete cenas[k]; } });
+    Object.keys(cenas).filter(k => !k.startsWith("x:")).forEach(k => { if (+k !== vi || forcar) { cenas[k].destruir(); delete cenas[k]; } });
     if (cenas[vi] && host.querySelector('.v3d-stage')) return;
     const semAnim = !!(window.__v3dSemAnim || forcar);
     window.__v3dSemAnim = false;
@@ -17738,9 +17679,54 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     });
   };
 
+  // ═════════════ USO FORA DA CONFORMIDADE (ficha do processo, checklist) ═════════════
+  // itens: [{comp, larg, alt, peso, grupo}] em cm/kg. opts: {veicId, nomes, nGrupos,
+  // perigosa, semAnim, empilhar, onVeiculo}. Devolve a instância (com .foto()).
+  const msgHost = (host, txt) => { host.innerHTML = '<div class="v3d-stage' + (document.documentElement.getAttribute('data-theme') === 'light' ? ' claro' : '') + '" style="height:220px"><div class="v3d-glass v3d-msg">' + txt + '</div></div>'; };
+  window.v3dRenderizar = function (host, itens, opts) {
+    opts = opts || {};
+    if (!host) return Promise.resolve(null);
+    const chave = 'x:' + (host.id || 'host');
+    if (cenas[chave]) { try { cenas[chave].destruir(); } catch (e) {} delete cenas[chave]; }
+    if (!itens || !itens.length) { msgHost(host, 'Sem medidas para desenhar.<br><small>Preencha OBSERVAÇÃO CARGA (ex.: 3 volumes 120x80x100) no processo.</small>'); return Promise.resolve(null); }
+    const veic = VEICS.find(v => v.id === opts.veicId) || VEICS.find(v => v.id === 'carreta');
+    const bau = BAU[veic.id];
+    const items = itens.map((it, i) => ({ comp: it.comp, larg: it.larg, alt: it.alt, pesoUnit: it.peso || it.pesoUnit || 0,
+      _grupo: it.grupo || 0, _entrega: it.entrega || (it.grupo || 0) + 1, _naoEmp: !!it.naoEmp, _fragil: !!it.fragil, _globalIdx: i }));
+    const viagens = []; let rest = items;
+    while (rest.length && viagens.length < 10) {
+      const res = alocarCarga(rest, bau, opts.empilhar !== false, 'auto', { maxKg: veic.maxKg });
+      if (!res.placed.length) break;
+      viagens.push({ n: viagens.length + 1, res, bau });
+      rest = res.unplaced.map(p => ({ comp: p.origComp, larg: p.origLarg, alt: p.origAlt, pesoUnit: p.peso, _grupo: p.grupo, _entrega: p.entrega, _naoEmp: p.naoEmp, _fragil: p.fragil }));
+    }
+    if (!viagens.length) { msgHost(host, 'Nenhum volume cabe em ' + veic.n + '.<br><small>Escolha um veículo maior.</small>'); return Promise.resolve(null); }
+    msgHost(host, '⏳ Montando o desenho da carga…');
+    return carregarLib().then(() => {
+      if (!host.isConnected) return null;
+      const ctx = { veic, perigosa: !!opts.perigosa, nGrupos: opts.nGrupos || 1, nomes: opts.nomes, nViag: viagens.length, onVeiculo: opts.onVeiculo };
+      const inst = criarCena(host, viagens[0], chave, !!opts.semAnim, ctx);
+      inst.rerender = () => window.v3dRenderizar(host, itens, Object.assign({}, opts, { semAnim: true }));
+      inst.viagens = viagens; inst.veic = veic; inst.restantes = rest.length;
+      cenas[chave] = inst;
+      return inst;
+    }).catch(e => { console.error('[v3d]', e); msgHost(host, 'Sem internet para carregar o 3D.'); return null; });
+  };
+  // menor veículo (sem prancha/grade baixa/contêiner) que leva tudo numa viagem
+  window.v3dVeiculoRecomendado = function (itens) {
+    const items = (itens || []).map(it => ({ comp: it.comp, larg: it.larg, alt: it.alt, pesoUnit: it.peso || 0 }));
+    if (!items.length) return 'carreta';
+    for (const v of VEICS.filter(v => BAU[v.id] && !v.container && !['prancha', 'gb'].includes(v.id))) {
+      const r = alocarCarga(items, BAU[v.id], true, 'auto', { maxKg: v.maxKg, rapido: true });
+      if (!r.unplaced.length) return v.id;
+    }
+    return 'carreta';
+  };
+  window.v3dOpcoesVeiculo = sel => VEICS.filter(v => BAU[v.id]).map(v => `<option value="${v.id}"${v.id === sel ? ' selected' : ''}>${v.i} ${v.n}</option>`).join('');
+
   // acompanha a troca de tema claro/escuro do sistema
   new MutationObserver(() => {
-    Object.keys(cenas).forEach(k => v3dMostrar(+k, true));
+    Object.entries(cenas).forEach(([k, c]) => { if (c.rerender) c.rerender(); else v3dMostrar(+k, true); });
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 })();
 </script>
@@ -17823,6 +17809,284 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       toastMsg('⚠️ Não consegui mudar o status: ' + e.message + ' — nada foi alterado.');
     } finally { if (botao) botao.disabled = false; }
   }
+})();
+</script>
+<script>
+// ══════════════════════════════════════════════════════════════════
+// FICHA ÚNICA DO PROCESSO + DESENHO 3D NO CHECKLIST (03/12/2026)
+// • Ficha: o "ver detalhes" virou uma ficha com abas — Dados, Carga 3D,
+//   Programação, Checklist, Documentos e Histórico — com o status
+//   trocável ali mesmo e a linha do tempo do fluxo.
+// • Checklist: seção "Como a carga deve ficar no veículo" (mesmo 3D da
+//   Conformidade) e uma página com o desenho no PDF.
+// Só LÊ dados da planilha; a única gravação é a do status (v2StatusRapido).
+// ══════════════════════════════════════════════════════════════════
+(function () {
+  const css = document.createElement('style');
+  css.textContent = `
+  .fc-tl{display:flex;align-items:flex-start;gap:0;margin:4px 0 14px;overflow-x:auto;padding-bottom:2px;}
+  .fc-tl .p{flex:1;min-width:74px;text-align:center;position:relative;font-size:10px;color:var(--text3);font-weight:700;}
+  .fc-tl .p::before{content:'';position:absolute;top:9px;left:-50%;width:100%;height:3px;background:var(--border);z-index:0;}
+  .fc-tl .p:first-child::before{display:none;}
+  .fc-tl .p.ok::before,.fc-tl .p.at::before{background:var(--c);}
+  .fc-tl .p i{position:relative;z-index:1;display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--s2);border:2px solid var(--border);align-items:center;justify-content:center;font-style:normal;font-size:10px;color:#fff;margin-bottom:4px;}
+  .fc-tl .p.ok i{background:var(--c);border-color:var(--c);}
+  .fc-tl .p.at i{background:var(--c);border-color:var(--c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 25%,transparent);}
+  .fc-tl .p.at{color:var(--text);}
+  .fc-datas{display:flex;flex-wrap:wrap;gap:6px;margin:-6px 0 12px;}
+  .fc-datas span{font-size:11px;background:var(--s2);border:1px solid var(--border);border-radius:999px;padding:3px 10px;color:var(--text2);}
+  .fc-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--border);margin-bottom:12px;}
+  .fc-tabs button{background:transparent;border:0;border-bottom:3px solid transparent;margin:0 0 -2px;padding:8px 12px;font-size:12px;font-weight:700;color:var(--text3);cursor:pointer;white-space:nowrap;width:auto;border-radius:0;font-family:inherit;}
+  .fc-tabs button.on{color:var(--text);border-bottom-color:var(--blue,#3b82f6);}
+  .fc-card{background:var(--s2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:10px;}
+  .fc-card h5{margin:0 0 8px;font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--text3);}
+  .fc-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 14px;font-size:12px;}
+  .fc-kv div b{display:block;font-size:9.5px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px;}
+  .fc-acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+  .fc-acoes .btn{width:auto;}
+  .fc-aud{width:100%;border-collapse:collapse;font-size:11px;}
+  .fc-aud td{padding:5px 6px;border-top:1px solid var(--border);vertical-align:top;}
+  #ck-3d-wrap label{text-transform:none!important;letter-spacing:0!important;}`;
+  document.head.appendChild(css);
+
+  const H = s => (typeof escH === 'function' ? escH(s) : String(s == null ? '' : s));
+  const dataBR = v => (v && typeof relFormatarDataBR === 'function' ? relFormatarDataBR(v) : '') || '';
+  const nomeProc = r => [r.cliente, r.referencia].filter(Boolean).join(' · ') || 'Processo';
+
+  // volumes de uma lista de processos → itens para o 3D (cada processo = uma cor/entrega)
+  function itensDeRegistros(regs) {
+    const itens = [];
+    regs.forEach((r, g) => {
+      const d = v2DadosCarga(r);
+      const pesoUnit = d.peso && d.dims.length ? d.peso / d.dims.length : 0;
+      d.dims.forEach(x => itens.push({ comp: x.comp, larg: x.larg, alt: x.alt, peso: pesoUnit, grupo: g }));
+    });
+    return itens;
+  }
+  const resumoItens = itens => {
+    const peso = itens.reduce((s, x) => s + (x.peso || 0), 0);
+    const m3 = itens.reduce((s, x) => s + x.comp * x.larg * x.alt, 0) / 1e6;
+    return `${itens.length} volume(s) · ${Math.round(peso).toLocaleString('pt-BR')} kg · ${m3.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m³`;
+  };
+  const avisoViagens = (inst, veic) => !inst ? '' : inst.viagens.length > 1 || inst.restantes
+    ? `<span style="color:var(--orange,#f97316);font-weight:700;">⚠️ Não cabe tudo numa ${H(veic)}: ${inst.viagens.length > 1 ? 'precisa de ' + inst.viagens.length + ' viagens (o desenho mostra a 1ª)' : inst.restantes + ' volume(s) não cabem'}.</span>`
+    : `<span style="color:var(--green,#16a34a);font-weight:700;">✅ Cabe tudo numa ${H(veic)}.</span>`;
+
+  // ═══════════════════════ FICHA ÚNICA ═══════════════════════
+  let fichaI = null, fichaVeic = null;
+  const modal = document.getElementById('modal-rel-detalhe');
+  const caixa = modal && modal.firstElementChild;
+  if (caixa) caixa.style.maxWidth = '1180px';
+  // fecha a cena 3D quando a ficha some (não deixa o 3D rodando escondido)
+  if (modal) new MutationObserver(() => {
+    if (modal.style.display === 'none' && window.v3dRenderizar) { const h = document.getElementById('ficha-3d'); if (h) { window.v3dRenderizar(h, []); h.innerHTML = ''; } }
+  }).observe(modal, { attributes: true, attributeFilter: ['style'] });
+
+  const original = window.relAbrirDetalheProcesso;
+  window.relAbrirDetalheProcesso = function (i) {
+    original(i);
+    const r = relRegistros[i];
+    const corpo = document.getElementById('detalhe-corpo');
+    if (!r || !corpo) return;
+    fichaI = i; fichaVeic = null;
+    const podeEditar = r._linha !== undefined && r._linha !== null;
+
+    // status trocável direto na ficha
+    const badge = document.getElementById('detalhe-badge-wrap');
+    if (badge && podeEditar) badge.insertAdjacentHTML('beforeend',
+      ` <button type="button" class="v2-st-chip" style="margin-left:6px;vertical-align:middle;" onclick="v2StatusRapido(${i}, this)" title="Mudar o status sem abrir a edição">📌 <span>${H(r.status || 'Definir status')}</span> ▾</button>`);
+
+    // linha do tempo do fluxo
+    const passos = REL_KANBAN_ORDEM.filter(s => s !== 'CANCELADO');
+    const at = passos.indexOf(r.statusProcesso);
+    const cancel = r.statusProcesso === 'CANCELADO';
+    const tl = cancel
+      ? `<div class="fc-card" style="border-color:#dc2626;color:#dc2626;font-weight:800;">🚫 Processo cancelado</div>`
+      : `<div class="fc-tl">${passos.map((s, k) => {
+          const inf = REL_STATUS_PROCESSO_INFO[s] || {};
+          return `<div class="p ${k < at ? 'ok' : k === at ? 'at' : ''}" style="--c:${inf.cor}"><i>${k < at ? '✓' : k + 1}</i><div>${H(inf.rotulo || s)}</div></div>`;
+        }).join('')}</div>`;
+    const datas = [
+      r.dataCarregamento ? `📅 Coleta ${H(dataBR(r.dataCarregamento))}` : '',
+      r.localColeta ? `📍 ${H(r.localColeta)}` : '',
+      r.dataDescarga ? `🏁 Entrega ${H(dataBR(r.dataDescarga))}` : '',
+      r.localEntrega ? `📍 ${H(r.localEntrega)}` : '',
+    ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+
+    { const ult = corpo.lastElementChild; if (ult && ult.textContent.indexOf('🕐 Histórico') >= 0) ult.remove(); } // vai para a aba Histórico
+    const dados = corpo.innerHTML;
+    const abas = [['dados', '📄 Dados'], ['carga', '🚛 Carga 3D'], ['prog', '📤 Programação'], ['check', '📋 Checklist'], ['docs', '📁 Documentos'], ['hist', '🕐 Histórico']];
+    let barra = document.getElementById('fc-topo');
+    if (!barra) { barra = document.createElement('div'); barra.id = 'fc-topo'; corpo.parentNode.insertBefore(barra, corpo); }
+    barra.innerHTML = tl + (datas ? `<div class="fc-datas">${datas}</div>` : '') +
+      `<div class="fc-tabs">${abas.map(([id, t], k) => `<button type="button" data-aba="${id}" class="${k ? '' : 'on'}">${t}</button>`).join('')}</div>`;
+    barra.querySelectorAll('.fc-tabs button').forEach(b => b.onclick = () => fichaAba(b.dataset.aba));
+    corpo.style.maxHeight = '62vh';
+    corpo.innerHTML = abas.map(([id], k) => `<div data-fc="${id}"${k ? ' hidden' : ''}>${id === 'dados' ? dados : ''}</div>`).join('');
+  };
+
+  function fichaAba(id) {
+    document.querySelectorAll('#fc-topo .fc-tabs button').forEach(b => b.classList.toggle('on', b.dataset.aba === id));
+    document.querySelectorAll('#detalhe-corpo [data-fc]').forEach(d => d.hidden = d.dataset.fc !== id);
+    const pane = document.querySelector(`#detalhe-corpo [data-fc="${id}"]`);
+    const r = relRegistros[fichaI];
+    if (!pane || !r) return;
+    const fechar = `document.getElementById('modal-rel-detalhe').style.display='none';`;
+    if (id === 'carga') fichaCarga(pane, r);
+    else if (id === 'prog') {
+      const t = r._todos || {};
+      const kv = [['Coleta', [dataBR(r.dataCarregamento), r.horaProgramacao, r.localColeta].filter(Boolean).join(' · ')],
+        ['Entrega', [dataBR(r.dataDescarga), r.localEntrega].filter(Boolean).join(' · ')],
+        ['Motorista', relTodosBuscar(t, 'MOTORISTA')], ['Placa', relTodosBuscar(t, 'PLACA 1')],
+        ['Tipo de carga', typeof relDeterminarTipoCarga === 'function' ? relDeterminarTipoCarga(r) : ''],
+        ['Volumes / peso', resumoItens(itensDeRegistros([r]))]];
+      const outros = (typeof relEncontrarProcessosDoMesmoMotorista === 'function' ? relEncontrarProcessosDoMesmoMotorista(r) : [r]).filter(x => x !== r);
+      pane.innerHTML = `<div class="fc-card"><h5>Resumo da programação</h5><div class="fc-kv">${kv.map(([k, v]) => `<div><b>${k}</b>${H(v || '—')}</div>`).join('')}</div>
+        ${outros.length ? `<div style="margin-top:10px;font-size:11px;color:var(--text2);">🚚 O mesmo motorista tem mais ${outros.length} carga(s) nessa data — entram juntas na mensagem: ${outros.map(o => H(nomeProc(o))).join(', ')}</div>` : ''}
+        <div class="fc-acoes"><button class="btn btn-primary" onclick="${fechar}relGerarProgramacaoWhatsApp(${fichaI})">📲 Gerar programação para o WhatsApp</button></div></div>`;
+    } else if (id === 'check') {
+      pane.innerHTML = `<div class="fc-card"><h5>Checklist de coleta</h5><div style="font-size:12px;color:var(--text2);">Abre o checklist já preenchido com este processo (e as outras cargas do mesmo motorista) e com o <b>desenho 3D de como a carga deve ficar no veículo</b> — o desenho também vai numa página do PDF.</div>
+        <div class="fc-acoes"><button class="btn btn-primary" onclick="${fechar}relGerarChecklistDeProcesso(${fichaI})">📋 Abrir checklist com o desenho</button></div></div>`;
+    } else if (id === 'docs') {
+      pane.innerHTML = `<div class="fc-card"><h5>Documentos do processo</h5><div style="font-size:12px;color:var(--text2);">Consulte os documentos da pasta do processo no Drive.</div>
+        <div class="fc-acoes"><button class="btn btn-primary" onclick="${fechar}v2DocsAbrir(${fichaI})">📁 Abrir documentos</button></div></div>`;
+    } else if (id === 'hist' && !pane.dataset.ok) {
+      pane.dataset.ok = '1';
+      pane.innerHTML = `<div class="fc-card"><h5>Alterações registradas</h5>${relHistoricoHtml(r)}</div><div class="fc-card"><h5>Exclusões registradas (auditoria)</h5><div id="fc-aud">⏳ Carregando…</div></div>`;
+      fichaAuditoria(r);
+    }
+  }
+  window.fichaAba = fichaAba;
+
+  async function fichaAuditoria(r) {
+    const alvo = document.getElementById('fc-aud');
+    try {
+      if (r._linha == null) throw new Error('sem linha');
+      const resp = await fetch(`${SB_URL}/rest/v1/fluxo_auditoria?select=*&linha=eq.${encodeURIComponent(r._linha)}&order=criado_em.desc&limit=100`, {
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store' });
+      const lista = resp.ok ? await resp.json() : [];
+      if (!alvo) return;
+      alvo.innerHTML = !lista.length ? '<span style="font-size:12px;color:var(--text3);">Nada foi apagado deste processo (registro desde 02/12/2026).</span>'
+        : `<table class="fc-aud">${lista.map(a => `<tr><td style="white-space:nowrap;">${H(new Date(a.criado_em).toLocaleString('pt-BR'))}</td><td>${H(a.usuario_nome || a.usuario_email || 'não identificado')}</td><td>${a.origem === 'planilha' ? '📄 Planilha' : '💻 Sistema'}</td><td>${H(a.campo || a.acao || '')}</td><td style="color:var(--red,#dc2626);">${H(a.valor_antigo || '—')}</td></tr>`).join('')}</table>`;
+    } catch (e) { if (alvo) alvo.innerHTML = '<span style="font-size:12px;color:var(--text3);">Não consegui ler a auditoria agora.</span>'; }
+  }
+
+  function fichaCarga(pane, r) {
+    const itens = itensDeRegistros([r]);
+    if (!fichaVeic) fichaVeic = window.v3dVeiculoRecomendado ? v3dVeiculoRecomendado(itens) : 'carreta';
+    const d = v2DadosCarga(r);
+    pane.innerHTML = `<div class="fc-card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+        <div style="font-size:12px;"><b>${H(resumoItens(itens))}</b><div style="color:var(--text3);font-size:11px;margin-top:2px;">Medidas lidas de: ${H(d.dimTxt || '— (OBSERVAÇÃO CARGA vazia)')}</div><div id="fc-3d-aviso" style="font-size:11px;margin-top:4px;"></div></div>
+        <label style="font-size:11px;display:flex;gap:6px;align-items:center;text-transform:none;margin:0;">Veículo <select id="fc-veic" style="width:auto;font-size:12px;padding:5px 8px;">${v3dOpcoesVeiculo(fichaVeic)}</select></label>
+      </div><div id="ficha-3d"></div>`;
+    pane.querySelector('#fc-veic').onchange = e => { fichaVeic = e.target.value; fichaCarga(pane, r); };
+    v3dRenderizar(document.getElementById('ficha-3d'), itens, { veicId: fichaVeic, nomes: [nomeProc(r)],
+      onVeiculo: id => { fichaVeic = id; fichaCarga(pane, r); } })
+      .then(inst => { const a = document.getElementById('fc-3d-aviso'); if (a) a.innerHTML = avisoViagens(inst, inst ? inst.veic.n : ''); });
+  }
+
+  // ═══════════════════ CHECKLIST: DESENHO 3D ═══════════════════
+  let ck = { itens: [], nomes: [], veicId: null, inst: null };
+  function ckMontarSecao() {
+    if (document.getElementById('ck-3d-wrap')) return;
+    const obs = document.getElementById('ck-obs');
+    const bloco = obs && obs.closest('.fi');
+    if (!bloco) return;
+    bloco.insertAdjacentHTML('beforebegin', `<div id="ck-3d-wrap" style="margin-bottom:14px;">
+      <div class="sl" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span>🚛 Como a carga deve ficar no veículo</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <select id="ck-3d-veic" style="width:auto;font-size:11px;padding:5px 8px;"></select>
+          <button class="btn btn-ghost" style="font-size:11px;padding:5px 12px;width:auto;" onclick="ck3dDaConformidade()">⬇ Usar a carga da Conformidade</button>
+          <label style="font-size:11px;display:flex;gap:5px;align-items:center;margin:0;"><input type="checkbox" id="ck-3d-pdf" checked style="width:auto;margin:0;"> Pôr o desenho no PDF</label>
+        </div>
+      </div>
+      <div id="ck-3d-info" style="font-size:11px;color:var(--text3);margin-bottom:8px;">Abra o checklist pela ficha do processo (📋 Checklist) ou use a carga montada na Conformidade para ver aqui como os volumes devem ser arrumados no caminhão.</div>
+      <div id="ck-3d"></div>
+    </div>`);
+    document.getElementById('ck-3d-veic').onchange = e => { ck.veicId = e.target.value; ckDesenhar(); };
+  }
+
+  function ckDesenhar() {
+    ckMontarSecao();
+    const host = document.getElementById('ck-3d'), info = document.getElementById('ck-3d-info'), sel = document.getElementById('ck-3d-veic');
+    if (!host) return;
+    if (!ck.veicId) ck.veicId = window.v3dVeiculoRecomendado ? v3dVeiculoRecomendado(ck.itens) : 'carreta';
+    if (sel) sel.innerHTML = v3dOpcoesVeiculo(ck.veicId);
+    const ctxVeic = VEICS.find(v => v.id === ck.veicId) || {};
+    if (info) info.innerHTML = ck.itens.length ? `<b>${H(resumoItens(ck.itens))}</b> · ${ck.nomes.map(H).join(' / ')} <span id="ck-3d-aviso"></span>` : info.innerHTML;
+    if (ctxVeic.n && ck.itens.length) { const ck3 = document.getElementById('ck-container'); if (ck3 && !ck3.value.trim()) ck3.value = ctxVeic.n.toUpperCase(); }
+    ck.inst = null;
+    v3dRenderizar(host, ck.itens, { veicId: ck.veicId, nomes: ck.nomes, nGrupos: ck.nomes.length || 1,
+      onVeiculo: id => { ck.veicId = id; ckDesenhar(); } })
+      .then(inst => { ck.inst = inst; const a = document.getElementById('ck-3d-aviso'); if (a) a.innerHTML = ' · ' + avisoViagens(inst, ctxVeic.n || ''); });
+  }
+
+  window.ck3dDaConformidade = function () {
+    const viagens = typeof allocViagens !== 'undefined' ? allocViagens : [];
+    if (!viagens.length) { toastMsg('⚠️ Monte a carga na aba Conformidade primeiro (Simulador de Alocação).'); return; }
+    const todos = [];
+    viagens.forEach(v => (v.res.placed || []).forEach(p => todos.push(p)));
+    const ult = viagens[viagens.length - 1]; (ult.res.unplaced || []).forEach(p => todos.push(p));
+    const nomesConf = (window.confGrupoNomes && window.confGrupoNomes.nomes) || [];
+    const nG = Math.max(1, ...todos.map(p => (p.grupo || 0) + 1));
+    ck.itens = todos.map(p => ({ comp: p.origComp, larg: p.origLarg, alt: p.origAlt, peso: p.peso, grupo: p.grupo || 0, entrega: p.entrega, naoEmp: p.naoEmp, fragil: p.fragil }));
+    ck.nomes = Array.from({ length: nG }, (_, g) => nomesConf[g] || 'Grupo ' + (g + 1));
+    ck.veicId = typeof selV !== 'undefined' && selV ? selV.id : null;
+    ckDesenhar();
+    toastMsg('🚛 Desenho do checklist montado com a carga da Conformidade.');
+  };
+
+  const origCk = window.relGerarChecklistDeProcesso;
+  window.relGerarChecklistDeProcesso = function (i) {
+    origCk(i);
+    const r = relRegistros[i];
+    if (!r) return;
+    const grupo = typeof relEncontrarProcessosDoMesmoMotorista === 'function' ? relEncontrarProcessosDoMesmoMotorista(r) : [r];
+    ck.itens = itensDeRegistros(grupo);
+    ck.nomes = grupo.map(nomeProc);
+    ck.veicId = null;
+    setTimeout(ckDesenhar, 60);
+  };
+
+  const origLimpar = window.ckLimparTudo;
+  if (origLimpar) window.ckLimparTudo = function () {
+    const r = origLimpar.apply(this, arguments);
+    ck = { itens: [], nomes: [], veicId: null, inst: null };
+    const host = document.getElementById('ck-3d'); if (host) { v3dRenderizar(host, []); host.innerHTML = ''; }
+    return r;
+  };
+
+  // página extra do PDF (chamada pelo ckGerarPDFBrowser antes do rodapé)
+  window.ckPaginaDesenho = function (doc, L) {
+    const chk = document.getElementById('ck-3d-pdf');
+    if (!ck.inst || !ck.itens.length || (chk && !chk.checked)) return;
+    let img1, img2;
+    try { img1 = ck.inst.foto('tres4'); img2 = ck.inst.foto('cima'); } catch (e) { console.warn('[ck3d] foto', e); return; }
+    const sem = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const veic = ck.inst.veic || {};
+    doc.addPage();
+    let y = L.MT;
+    doc.setFontSize(13); doc.setFont('helvetica', 'bold'); doc.setTextColor(...L.AZUL);
+    doc.text('COMO A CARGA DEVE FICAR NO VEICULO', L.W / 2, y + 6, { align: 'center' });
+    doc.setFontSize(8.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
+    doc.text(sem(`${veic.n || ''} - ${resumoItens(ck.itens).replace('m³', 'm3')}`), L.W / 2, y + 11.5, { align: 'center' });
+    doc.setDrawColor(...L.CYAN); doc.setLineWidth(0.5); doc.line(L.ML, y + 14, L.W - L.MR, y + 14);
+    y += 18;
+    const ih = L.CW * 820 / 1400; // proporção da foto
+    doc.addImage(img1, 'JPEG', L.ML, y, L.CW, ih); y += ih + 3;
+    const ih2 = ih * 0.78, iw2 = L.CW * 0.78;
+    doc.addImage(img2, 'JPEG', L.ML + (L.CW - iw2) / 2, y, iw2, ih2); y += ih2 + 4;
+    doc.setFontSize(7.5); doc.setTextColor(...L.AZUL);
+    const cores = window.v3dCoresEntrega || ['#3b82f6'];
+    if (ck.nomes.length > 1) ck.nomes.forEach((n, g) => {
+      if (y > 278) return;
+      const c = cores[g % cores.length]; doc.setFillColor(parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16));
+      doc.rect(L.ML, y - 2.6, 3, 3, 'F'); doc.text(sem(n) + ` - ${g + 1}a entrega`, L.ML + 5, y); y += 4.5;
+    });
+    doc.setTextColor(100, 116, 139);
+    doc.text(sem('Frente do veiculo = lado da cabine. A ultima entrega vai na frente; a primeira fica perto da porta. Desenho gerado pelo AgenteRodo - confira medidas e pesos na coleta.'), L.ML, Math.min(y + 2, 282), { maxWidth: L.CW });
+  };
 })();
 </script>
 </body>
