@@ -17153,7 +17153,11 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     stage.className = 'v3d-stage' + (claro ? ' claro' : '');
     host.appendChild(stage);
 
-    const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // 04/12/2026 — no celular (iPhone) a sombra é calculada com precisão menor e
+    // escurecia as caixas até ficarem pretas: lá as caixas não recebem sombra,
+    // a sombra tem mais folga e há uma luz de preenchimento a mais.
+    const celular = matchMedia('(pointer: coarse)').matches || /iPhone|iPad|Android/i.test(navigator.userAgent);
+    const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', precision: 'highp' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -17180,8 +17184,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048);
     const sc = sol.shadow.camera; const ext = Math.max(C, 8) / 2 + 9;
     sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 60;
-    sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.02;
+    sol.shadow.bias = celular ? -0.003 : -0.0004; sol.shadow.normalBias = celular ? 0.08 : 0.02;
     scene.add(sol, sol.target);
+    const preench = new T.DirectionalLight(0xffffff, claro ? 0.3 : 0.4); preench.position.set(C / 2 + 4, 6, 14); preench.target.position.set(C / 2, 1, 0); scene.add(preench, preench.target);
     const quente = new T.PointLight(0xffd9a0, claro ? 0.25 : 0.5, 30); quente.position.set(C + 2, 7, 6); scene.add(quente);
 
     const geoms = [], mats = [];
@@ -17289,7 +17294,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       });
       caixa(0.1, 0.14, L * 0.9, M({ color: 0xc81e1e, roughness: 0.5 }), C - 0.08 + (conteiner ? 0.15 : 0), 0.58, 0);
       if (placaOnu) plano(0.4, 0.3, placaOnu, C + 0.03, 0.85, 0.6, Math.PI / 2);
-      eixoFrente = 1.35; eixoTras = C - 2.55; eixoTipo = 'semi';
+      eixoFrente = 0.9; eixoTras = C - 2.55; eixoTipo = 'semi';
     } else {
       const s = Math.max(0.6, Math.min(1.05, L / 2.45));
       const ch = 2.0 * s, cw = Math.min(L + 0.06, 2.45), cl = 1.9 * s, cy = leve ? 0.55 : 0.95;
@@ -17367,7 +17372,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const v = (p.idx * 7 + 3) % KRAFT.length;
       const pallet = p.peso >= 150 && h >= 0.45;
       const hp = pallet ? 0.13 : 0;
-      const mt = (face) => { const m = new T.MeshStandardMaterial({ map: texCaixa(v, face, pallet, perigosa), roughness: pallet ? 0.45 : 0.88 }); mats.push(m); caixaMats.push(m); return m; };
+      const mt = (face) => { const m = new T.MeshStandardMaterial({ map: texCaixa(v, face, pallet, perigosa), roughness: pallet ? 0.45 : 0.88, emissive: new T.Color(KRAFT[v]), emissiveIntensity: 0.12 }); mats.push(m); caixaMats.push(m); return m; };
       const lado = mt('side'), topo = mt('top');
       const cor = new T.Color(corEntrega(p.grupo || 0));
       const mc = new T.MeshStandardMaterial({ color: cor, roughness: 0.55, metalness: 0.05, emissive: cor.clone().multiplyScalar(0.12) }); mats.push(mc); caixaMats.push(mc);
@@ -17376,7 +17381,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const matsPapelao = [lado, lado, topo, lado, lado, lado];
       const matsEntrega = [mc, mc, mcTopo, mc, mc, mc];
       const corpo = new T.Mesh(g, matsPapelao);
-      corpo.position.y = hp / 2; corpo.castShadow = corpo.receiveShadow = true;
+      corpo.position.y = hp / 2; corpo.castShadow = true; corpo.receiveShadow = !celular;
       const eg = new T.EdgesGeometry(g); geoms.push(eg);
       corpo.add(new T.LineSegments(eg, bordaMat));
       grupo.add(corpo);
