@@ -1905,8 +1905,8 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
     <!-- COLAR DADOS -->
     <div class="sl">Cole ou Preencha os Dados da Carga</div>
     <div class="paste-zone">
-      <div class="paste-hint">📋 Cole aqui dimensões/dados (ex: "500x300x200cm 15000kg") ou preencha abaixo</div>
-      <textarea id="paste-input" placeholder="Cole qualquer texto com dados da carga — ex: 500x300x200cm 15000kg" onpaste="setTimeout(()=>parsePaste(),100)" oninput="parsePaste()"></textarea>
+      <div class="paste-hint">📋 Cole os dados da carga — o jeito mais rápido é <b>uma linha por processo: VOLUMES PESO MEDIDAS</b><br><span style="opacity:.8">ex.: <code>1 20 20x20x20</code> · <code>4 100 2x 20x20x20 2x 40x40x40</code> · <code>6 1.200 120x100x110</code> — também aceita texto livre ("5 VOL 162kg DIM 80x60x35") e colunas do Excel</span></div>
+      <textarea id="paste-input" placeholder="1 20 20x20x20&#10;4 100 2x 20x20x20 2x 40x40x40" onpaste="setTimeout(()=>parsePaste(),100)" oninput="parsePaste()"></textarea>
     </div>
     <div id="parse-result" style="margin-bottom:10px;font-size:11px;color:var(--cyan);font-family:'JetBrains Mono',monospace;"></div>
 
@@ -3529,6 +3529,46 @@ function parsePesoLinha(line){
 
 function parseBR(s){ return parseFloat(s.replace(/\./g,'').replace(',','.')); }
 
+// ── Formato rápido "VOLUMES PESO MEDIDAS" (03/12/2026) ──────────────
+// Pedido do cliente: "1 20 20x20x20" = 1 volume, 20 kg, 20x20x20 e
+// "4 100 2x 20x20x20 2x 40x40x40" = 4 volumes, 100 kg, duas caixas de
+// cada medida. Aceita também colunas coladas do Excel (tab/;/|),
+// "kg"/"vol" opcionais, peso "1.200" ou "12,5" e medidas em metros
+// com vírgula (1,20x0,80x1,00). Medida sem multiplicador que vem por
+// último completa o número de volumes. Se não bater nesse formato,
+// devolve null e a linha segue para a leitura de texto livre.
+function confLinhaCompacta(line) {
+  const t = String(line || '').replace(/[\t;|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^(\d{1,4})\s*(?:vols?\.?|volumes?|cxs?|caixas?)?\s+(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:kgs?|quilos?)?\s+(.+)$/i);
+  if (!m) return null;
+  const vol = parseInt(m[1], 10);
+  const pTxt = m[2];
+  const peso = /\.\d{3}(?:,|$)/.test(pTxt) && !/^\d+\.\d{1,2}$/.test(pTxt) ? parseFloat(pTxt.replace(/\./g, '').replace(',', '.')) : parseFloat(pTxt.replace(',', '.'));
+  const N = '(\\d+(?:,\\d+)?)', X = '\\s*[xX×*]\\s*';
+  const reTok = new RegExp('(?:(\\d{1,3})' + X + '(?=\\d+(?:,\\d+)?' + X + '\\d+(?:,\\d+)?' + X + '\\d))?' + N + X + N + X + N + '(?:\\s*cm)?', 'g');
+  const toks = [...m[3].matchAll(reTok)];
+  if (!toks.length) return null;
+  // tudo que sobrou precisa ser só separador — senão é texto livre
+  if (m[3].replace(reTok, ' ').replace(/[\s,+\/e\-–]+/gi, '').length) return null;
+  const cm = s => (typeof relParseNumDimensao === 'function' ? relParseNumDimensao(s) : parseInt(s, 10));
+  const lista = toks.map(x => ({ n: x[1] ? parseInt(x[1], 10) : 0, a: cm(x[2]), b: cm(x[3]), c: cm(x[4]) }));
+  if (lista.some(d => !(d.a >= 1 && d.b >= 1 && d.c >= 1))) return null;
+  const dims = [];
+  const somaExplicita = lista.reduce((s, d) => s + d.n, 0);
+  const semMult = lista.filter(d => !d.n).length;
+  lista.forEach((d, k) => {
+    let rep = d.n;
+    if (!rep) {
+      // sem multiplicador: 1 cada; a última sem multiplicador completa o total
+      const ehUltimaSem = lista.slice(k + 1).every(x => x.n);
+      rep = ehUltimaSem ? Math.max(1, vol - somaExplicita - (semMult - 1)) : 1;
+    }
+    for (let i = 0; i < rep; i++) dims.push({ a: d.a, b: d.b, c: d.c });
+  });
+  const aviso = dims.length !== vol ? `informado ${vol} volume(s), mas as medidas somam ${dims.length}` : '';
+  return { vol, peso: isFinite(peso) ? peso : 0, dims, aviso };
+}
+
 function parsePaste(){
   const raw = document.getElementById('paste-input').value.trim();
   if(!raw){ document.getElementById('parse-result').innerHTML=''; parsedGroups=[]; return; }
@@ -3537,11 +3577,13 @@ function parsePaste(){
   const lines = raw.split(/\n/).map(l=>l.trim()).filter(l=>l.length>0);
 
   for(const line of lines){
-    const pesoTotal = parsePesoLinha(line);
-    const dims = [];
+    const cpt = confLinhaCompacta(line);
+    const pesoTotal = cpt ? cpt.peso : parsePesoLinha(line);
+    const dims = cpt ? cpt.dims : [];
 
     // Trabalha com cópia da linha que vai sendo consumida
     let resto = line;
+    if(!cpt){
 
     const multiRanges = [];
     // ── Padrão 0: "N VOLUMES ... DIM AxBxC" ou "N VOL ... AxBxC" ──
@@ -3600,6 +3642,7 @@ function parsePaste(){
       const a=parseInt(dm[1]), b=parseInt(dm[2]), c=parseInt(dm[3]);
       if(a >= 1 && b >= 1 && c >= 1) dims.push({a,b,c});
     }
+    } // fim da leitura de texto livre (!cpt)
 
     if(dims.length === 0) continue;
 
@@ -3610,7 +3653,7 @@ function parsePaste(){
       pesoUnit: pesoTotal>0 && volTotal>0 ? Math.round(pesoTotal*(vols[i]/volTotal)*100)/100 : 0
     }));
 
-    parsedGroups.push({ pesoTotal, dims, items });
+    parsedGroups.push({ pesoTotal, dims, items, aviso: cpt ? cpt.aviso : '' });
   }
 
   if(parsedGroups.length === 0){
@@ -3653,6 +3696,7 @@ function renderParsedGroups(){
       html += '<div style="font-size:11px;font-weight:700;color:var(--amber);margin-bottom:6px;font-family:\'JetBrains Mono\',monospace;">';
       html += 'GRUPO '+(gi+1)+' | '+g.items.length+' VOLUME(S) | PESO TOTAL: '+(g.pesoTotal>0?g.pesoTotal.toLocaleString('pt-BR')+'kg':'—')+'</div>';
     }
+    if(g.aviso) html += '<div style="font-size:11px;font-weight:700;color:var(--red);margin-bottom:6px;">⚠️ '+(parsedGroups.length>1?'Grupo '+(gi+1)+': ':'')+g.aviso+' — confira a linha.</div>';
     html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;">';
     g.items.forEach((it,i)=>{
       const overL = it.larg>260, overA = it.alt>440, overC = it.comp>(selV?selV.maxCm:1980);
@@ -13252,6 +13296,7 @@ function v2MontarDock() {
     <div class="dock-stats" id="v2-dock-stats"></div>
     <div class="dock-act">
       <button class="d-btn" onclick="v2AbrirResumo()" title="Ver resumo detalhado da seleção">📋 <span class="d-lbl">Resumo</span></button>
+      <button class="d-btn" onclick="v2FichasLote()" title="Abrir as fichas dos selecionados, com uma aba de dados gerais">🗂 <span class="d-lbl">Fichas</span></button>
       <button class="d-btn pri" onclick="v2AbrirMassa()" title="Alterar campos em todos os selecionados">✏️ <span class="d-lbl">Editar em massa</span></button>
       <button class="d-btn" onclick="v2ToggleMenuCopiar(event)" title="Copiar as linhas selecionadas">⧉ <span class="d-lbl">Copiar</span></button>
       <button class="d-btn" onclick="v2AbrirConformidadeCompleta()" title="Abrir a Conformidade completa com estes processos">📐 <span class="d-lbl">Conformidade</span></button>
@@ -17846,7 +17891,14 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   .fc-acoes .btn{width:auto;}
   .fc-aud{width:100%;border-collapse:collapse;font-size:11px;}
   .fc-aud td{padding:5px 6px;border-top:1px solid var(--border);vertical-align:top;}
-  #ck-3d-wrap label{text-transform:none!important;letter-spacing:0!important;}`;
+  #ck-3d-wrap label{text-transform:none!important;letter-spacing:0!important;}
+  .fc-lote{display:flex;gap:6px;overflow-x:auto;margin:-6px -6px 14px;padding:0 6px 10px;border-bottom:1px solid var(--border);}
+  .fc-lote button{display:inline-flex;align-items:center;gap:6px;flex:none;width:auto;margin:0;background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:6px 11px;font-size:11.5px;font-weight:700;color:var(--text2);cursor:pointer;font-family:inherit;max-width:200px;}
+  .fc-lote button i{width:8px;height:8px;border-radius:50%;flex:none;}
+  .fc-lote button.on{background:var(--text);color:var(--s1);border-color:var(--text);}
+  .fc-lote button.geral{margin-left:auto;}
+  #fc-geral-tb td{padding:7px 6px;}
+  #fc-geral-tb tr:hover{background:var(--s2);}`;
   document.head.appendChild(css);
 
   const H = s => (typeof escH === 'function' ? escH(s) : String(s == null ? '' : s));
@@ -17882,12 +17934,86 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     if (modal.style.display === 'none' && window.v3dRenderizar) { const h = document.getElementById('ficha-3d'); if (h) { window.v3dRenderizar(h, []); h.innerHTML = ''; } }
   }).observe(modal, { attributes: true, attributeFilter: ['style'] });
 
+  // ── Vários processos: abinhas dos processos em cima + "Dados gerais" ──
+  let lote = null, abrindoLote = false;
+  const progressoBloco = () => { const b = document.getElementById('detalhe-progresso-barra'); return b && b.parentElement.parentElement; };
+  const botaoEditar = () => caixa && caixa.querySelector('[onclick="relDetalheAbrirEdicao()"]');
+  function loteBarra(atual) {
+    let bar = document.getElementById('fc-lote');
+    if (!lote) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'fc-lote'; bar.className = 'fc-lote'; caixa.insertBefore(bar, caixa.firstChild); }
+    bar.innerHTML = lote.map(i => { const r = relRegistros[i] || {}; const inf = REL_STATUS_PROCESSO_INFO[r.statusProcesso] || {};
+      return `<button type="button" class="${i === atual ? 'on' : ''}" data-i="${i}" title="${H(nomeProc(r))}"><i style="background:${inf.cor || '#94a3b8'}"></i>${H(r.referencia || r.cliente || 'Linha ' + r._linha)}</button>`; }).join('') +
+      `<button type="button" class="geral ${atual === 'geral' ? 'on' : ''}" data-i="geral">📊 Dados gerais (${lote.length})</button>`;
+    bar.onclick = e => { const b = e.target.closest('button[data-i]'); if (!b) return; b.dataset.i === 'geral' ? fichaGeral() : abrirLote(+b.dataset.i); };
+  }
+  function abrirLote(i) { abrindoLote = true; try { window.relAbrirDetalheProcesso(i); } finally { abrindoLote = false; } }
+  window.v2FichasLote = function () {
+    const sel = v2Selecionados();
+    if (!sel.length) { toastMsg('⚠️ Marque ao menos 1 processo.'); return; }
+    lote = sel.map(r => relRegistros.indexOf(r)).filter(i => i >= 0);
+    abrirLote(lote[0]);
+  };
+  function fichaGeral() {
+    const regs = lote.map(i => relRegistros[i]).filter(Boolean);
+    const t = v2Totais(regs);
+    loteBarra('geral');
+    fichaI = null; fichaVeic = null;
+    document.getElementById('detalhe-badge-wrap').innerHTML = `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--s2);color:var(--text2);border-radius:999px;padding:3px 10px;font-size:10px;font-weight:800;">📊 ${regs.length} processos</span>`;
+    document.getElementById('detalhe-cliente').textContent = 'Dados gerais';
+    document.getElementById('detalhe-sub').textContent = [...t.clientes].join(' · ');
+    const pb = progressoBloco(); if (pb) pb.style.display = 'none';
+    const be = botaoEditar(); if (be) be.style.display = 'none';
+    { const dd = document.getElementById('v2-det-docs'); if (dd) dd.style.display = 'none'; }
+    const topo = document.getElementById('fc-topo'); if (topo) topo.innerHTML = '';
+    const corpo = document.getElementById('detalhe-corpo');
+    const fechar = `document.getElementById('modal-rel-detalhe').style.display='none';`;
+    const stat = (v, l) => `<div class="fc-card" style="margin:0;text-align:center;"><div style="font-size:18px;font-weight:800;">${v}</div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">${l}</div></div>`;
+    const linhas = regs.map((r, k) => { const d = v2DadosCarga(r); const inf = REL_STATUS_PROCESSO_INFO[r.statusProcesso] || {};
+      return `<tr data-i="${lote[k]}" style="cursor:pointer;"><td><b>${H(r.referencia || '—')}</b><div style="color:var(--text3);">${H(r.cliente || '')}</div></td>
+        <td><span style="color:${inf.cor || 'inherit'};font-weight:700;">${H(inf.rotulo || r.statusProcesso || '')}</span><div style="color:var(--text3);">${H(r.status || '')}</div></td>
+        <td>${H(dataBR(r.dataCarregamento) || '—')}<div style="color:var(--text3);">${H(r.localColeta || '')}</div></td>
+        <td>${H(dataBR(r.dataDescarga) || '—')}<div style="color:var(--text3);">${H(r.localEntrega || '')}</div></td>
+        <td style="text-align:right;">${d.qtd || d.dims.length || '—'}</td><td style="text-align:right;">${d.peso ? Math.round(d.peso).toLocaleString('pt-BR') + ' kg' : '—'}</td>
+        <td style="text-align:right;">${d.m3 ? d.m3.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—'}</td>
+        <td style="color:${d.dims.length ? 'inherit' : 'var(--red,#dc2626)'};">${d.dims.length ? H(d.dimTxt.slice(0, 60)) : '⚠️ sem medidas'}</td></tr>`; }).join('');
+    corpo.style.maxHeight = '66vh';
+    corpo.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px;">
+        ${stat(t.n, 'Processos')}${stat(v2Fmt(t.vol), 'Volumes')}${stat(v2FmtPeso(t.peso), 'Peso total')}${stat(v2Fmt(t.m3, 2) + ' m³', 'Cubagem' + (t.semDims ? ' *' : ''))}${stat(t.clientes.size, 'Cliente(s)')}</div>
+      ${t.semDims ? `<div style="font-size:11px;color:var(--red,#dc2626);margin-bottom:8px;">* ${t.semDims} processo(s) sem medidas na OBSERVAÇÃO CARGA — ficam fora da cubagem e do desenho.</div>` : ''}
+      <div class="fc-card" style="padding:0;overflow-x:auto;"><table class="fc-aud" style="min-width:760px;"><thead><tr style="font-size:10px;color:var(--text3);text-transform:uppercase;text-align:left;"><th style="padding:8px 6px;">Processo</th><th>Status</th><th>Coleta</th><th>Entrega</th><th style="text-align:right;">Vol</th><th style="text-align:right;">Peso</th><th style="text-align:right;">m³</th><th>Medidas</th></tr></thead><tbody id="fc-geral-tb">${linhas}</tbody></table></div>
+      <div class="fc-acoes" style="margin:4px 0 12px;">
+        <button class="btn btn-primary" style="width:auto;" onclick="${fechar}v2ChecklistLote()">📋 Checklist com todos</button>
+        <button class="btn btn-ghost" style="width:auto;" onclick="${fechar}v2ProgramacaoLote()">📲 Programação com todos</button>
+        <button class="btn btn-ghost" style="width:auto;" onclick="${fechar}v2AbrirConformidadeCompleta()">📐 Conformidade com todos</button></div>
+      <div class="fc-card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+        <div style="font-size:12px;"><b>🚛 Todos juntos no mesmo veículo</b><div id="fc-3d-aviso" style="font-size:11px;margin-top:4px;"></div></div>
+        <label style="font-size:11px;display:flex;gap:6px;align-items:center;text-transform:none;margin:0;">Veículo <select id="fc-veic" style="width:auto;font-size:12px;padding:5px 8px;"></select></label></div>
+      <div id="ficha-3d"></div>`;
+    corpo.scrollTop = 0;
+    document.getElementById('fc-geral-tb').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (tr) abrirLote(+tr.dataset.i); };
+    const desenhar = () => {
+      const itens = itensDeRegistros(regs);
+      if (!fichaVeic) fichaVeic = window.v3dVeiculoRecomendado ? v3dVeiculoRecomendado(itens) : 'carreta';
+      const sel = document.getElementById('fc-veic'); sel.innerHTML = v3dOpcoesVeiculo(fichaVeic);
+      sel.onchange = e => { fichaVeic = e.target.value; desenhar(); };
+      v3dRenderizar(document.getElementById('ficha-3d'), itens, { veicId: fichaVeic, nomes: regs.map(nomeProc), nGrupos: regs.length, onVeiculo: id => { fichaVeic = id; desenhar(); } })
+        .then(inst => { const a = document.getElementById('fc-3d-aviso'); if (a) a.innerHTML = avisoViagens(inst, inst ? inst.veic.n : ''); });
+    };
+    desenhar(); [60, 600, 1500].forEach(ms => setTimeout(() => { if (document.getElementById('detalhe-cliente').textContent === 'Dados gerais' && !corpo._mexeu) corpo.scrollTop = 0; }, ms)); corpo.onwheel = corpo.ontouchmove = () => { corpo._mexeu = true; }; corpo._mexeu = false;
+  }
+
   const original = window.relAbrirDetalheProcesso;
   window.relAbrirDetalheProcesso = function (i) {
+    if (!abrindoLote) lote = null;
+    const pb = progressoBloco(); if (pb) pb.style.display = '';
+    const be = botaoEditar(); if (be) be.style.display = '';
     original(i);
     const r = relRegistros[i];
     const corpo = document.getElementById('detalhe-corpo');
     if (!r || !corpo) return;
+    loteBarra(i);
+    { const dd = document.getElementById('v2-det-docs'); if (dd) { dd.style.display = ''; dd.onclick = () => fichaAba('docs'); } }
     fichaI = i; fichaVeic = null;
     const podeEditar = r._linha !== undefined && r._linha !== null;
 
@@ -17921,7 +18047,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     barra.innerHTML = tl + (datas ? `<div class="fc-datas">${datas}</div>` : '') +
       `<div class="fc-tabs">${abas.map(([id, t], k) => `<button type="button" data-aba="${id}" class="${k ? '' : 'on'}">${t}</button>`).join('')}</div>`;
     barra.querySelectorAll('.fc-tabs button').forEach(b => b.onclick = () => fichaAba(b.dataset.aba));
-    corpo.style.maxHeight = '62vh';
+    corpo.style.maxHeight = '62vh'; corpo.scrollTop = 0;
     corpo.innerHTML = abas.map(([id], k) => `<div data-fc="${id}"${k ? ' hidden' : ''}>${id === 'dados' ? dados : ''}</div>`).join('');
   };
 
@@ -17948,8 +18074,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       pane.innerHTML = `<div class="fc-card"><h5>Checklist de coleta</h5><div style="font-size:12px;color:var(--text2);">Abre o checklist já preenchido com este processo (e as outras cargas do mesmo motorista) e com o <b>desenho 3D de como a carga deve ficar no veículo</b> — o desenho também vai numa página do PDF.</div>
         <div class="fc-acoes"><button class="btn btn-primary" onclick="${fechar}relGerarChecklistDeProcesso(${fichaI})">📋 Abrir checklist com o desenho</button></div></div>`;
     } else if (id === 'docs') {
-      pane.innerHTML = `<div class="fc-card"><h5>Documentos do processo</h5><div style="font-size:12px;color:var(--text2);">Consulte os documentos da pasta do processo no Drive.</div>
-        <div class="fc-acoes"><button class="btn btn-primary" onclick="${fechar}v2DocsAbrir(${fichaI})">📁 Abrir documentos</button></div></div>`;
+      if (!pane.dataset.ok) { pane.dataset.ok = '1'; fichaDocs(pane, r); }
     } else if (id === 'hist' && !pane.dataset.ok) {
       pane.dataset.ok = '1';
       pane.innerHTML = `<div class="fc-card"><h5>Alterações registradas</h5>${relHistoricoHtml(r)}</div><div class="fc-card"><h5>Exclusões registradas (auditoria)</h5><div id="fc-aud">⏳ Carregando…</div></div>`;
@@ -17957,6 +18082,103 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     }
   }
   window.fichaAba = fichaAba;
+
+  // ── Documentos: lista a pasta do processo no Drive, mostra aqui e baixa ──
+  let docsLista = [];
+  const ehGoogle = a => /^application\/vnd\.google-apps\./.test(a.mimeType || '');
+  async function baixarBlob(a) {
+    if (ehGoogle(a)) { const r = await v2DriveApi('files/' + a.id + '/export', { mimeType: 'application/pdf' }); return await r.blob(); }
+    return await v2DriveBaixar(a.id);
+  }
+  const nomeArq = a => ehGoogle(a) && !/\.pdf$/i.test(a.name) ? a.name + '.pdf' : a.name;
+  function salvar(blob, nome) {
+    const url = URL.createObjectURL(blob), el = document.createElement('a');
+    el.href = url; el.download = nome; document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  async function fichaDocs(pane, r) {
+    const ref = r.referencia || '';
+    const cab = `<div class="fc-card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <div style="font-size:12px;flex:1;min-width:200px;"><b>Pasta do processo no Drive</b><div id="fc-docs-st" style="font-size:11px;color:var(--text3);margin-top:2px;">${ref ? '🔎 Procurando “' + H(ref) + '”…' : 'Processo sem referência — não dá para achar a pasta.'}</div></div>
+      <button class="btn btn-ghost btn-sm" id="fc-docs-todos" style="width:auto;" disabled>⬇ Baixar todos</button>
+      <button class="btn btn-ghost btn-sm" style="width:auto;" onclick="document.getElementById('modal-rel-detalhe').style.display='none';v2DocsAbrir(${fichaI})" title="Ler os documentos e conferir com a planilha">🤖 Ler / conferir</button></div>
+      <div id="fc-docs-lista"></div><div id="fc-docs-ver"></div>`;
+    pane.innerHTML = cab;
+    if (!ref) return;
+    const st = pane.querySelector('#fc-docs-st'), box = pane.querySelector('#fc-docs-lista');
+    if (typeof v2GoogleClientId === 'function' && !v2GoogleClientId() && !v2DriveConectado()) {
+      st.innerHTML = 'O Google Drive ainda não está conectado neste navegador.';
+      box.innerHTML = `<div class="fc-acoes"><button class="btn btn-primary" style="width:auto;" onclick="v2AbrirConfigDrive()">🔗 Conectar Google Drive</button></div>`; return;
+    }
+    try {
+      const pastas = await v2DriveProcurarPastas(ref);
+      let arqs = [];
+      for (const p of pastas.slice(0, 4)) arqs = arqs.concat(await v2DriveArvore(p.id, [], 0, []));
+      docsLista = arqs;
+      if (!arqs.length) { st.textContent = pastas.length ? 'A pasta está vazia.' : 'Nenhuma pasta com essa referência no Drive (a busca usa a referência sem barra).'; return; }
+      st.innerHTML = `${arqs.length} arquivo(s)` + pastas.slice(0, 4).map(p => ` · <a href="https://drive.google.com/drive/folders/${p.id}" target="_blank" rel="noopener">📁 ${H(p.name)} ↗</a>`).join('');
+      const grupos = {};
+      arqs.forEach((a, k) => { (grupos[a._pasta] = grupos[a._pasta] || []).push(k); });
+      box.innerHTML = Object.entries(grupos).map(([pasta, ks]) => `<div class="fc-card" style="padding:8px 10px;"><h5>${H(pasta)}</h5>${ks.map(k => { const a = arqs[k]; return `
+        <div class="fc-doc" style="display:flex;align-items:center;gap:8px;padding:5px 2px;border-top:1px solid var(--border);font-size:12px;">
+          <span>${v2IconeArq(a.name, a.mimeType)}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${H(a.name)}">${H(a.name)}</span>
+          <span style="color:var(--text3);font-size:11px;white-space:nowrap;">${a.size ? Math.round(a.size / 1024).toLocaleString('pt-BR') + ' KB' : ''}</span>
+          <button class="btn btn-ghost btn-sm" style="width:auto;padding:3px 9px;" data-ver="${k}" title="Ver aqui">👁 Ver</button>
+          <button class="btn btn-ghost btn-sm" style="width:auto;padding:3px 9px;" data-baixar="${k}" title="Baixar para o computador">⬇ Baixar</button>
+          <a href="${H(a.webViewLink || '#')}" target="_blank" rel="noopener" title="Abrir no Drive" style="text-decoration:none;">↗</a></div>`; }).join('')}</div>`).join('');
+      box.onclick = e => {
+        const v = e.target.closest('[data-ver]'), b = e.target.closest('[data-baixar]');
+        if (v) fichaDocVer(+v.dataset.ver);
+        if (b) fichaDocBaixar(+b.dataset.baixar, b);
+      };
+      const bt = pane.querySelector('#fc-docs-todos'); bt.disabled = false;
+      bt.onclick = async () => {
+        bt.disabled = true;
+        for (let k = 0; k < arqs.length; k++) { bt.textContent = `⏳ ${k + 1}/${arqs.length}`; await fichaDocBaixar(k); await new Promise(s => setTimeout(s, 400)); }
+        bt.textContent = '⬇ Baixar todos'; bt.disabled = false;
+      };
+    } catch (e) {
+      st.innerHTML = '❌ ' + H(e.message);
+      box.innerHTML = `<div class="fc-acoes"><button class="btn btn-primary" style="width:auto;" onclick="v2AbrirConfigDrive()">🔗 Conectar Google Drive</button></div>`;
+    }
+  }
+  async function fichaDocBaixar(k, botao) {
+    const a = docsLista[k]; if (!a) return;
+    const t = botao && botao.textContent; if (botao) { botao.disabled = true; botao.textContent = '⏳'; }
+    try { salvar(await baixarBlob(a), nomeArq(a)); }
+    catch (e) { toastMsg('⚠️ Não consegui baixar ' + a.name + ': ' + e.message); }
+    finally { if (botao) { botao.disabled = false; botao.textContent = t; } }
+  }
+  async function fichaDocVer(k) {
+    const a = docsLista[k], alvo = document.getElementById('fc-docs-ver'); if (!a || !alvo) return;
+    alvo.innerHTML = `<div class="fc-card"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><b style="flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${v2IconeArq(a.name, a.mimeType)} ${H(a.name)}</b>
+      <button class="btn btn-ghost btn-sm" style="width:auto;" data-b="1">⬇ Baixar</button><button class="btn btn-ghost btn-sm" style="width:auto;" data-x="1">✕</button></div>
+      <div id="fc-doc-corpo" style="max-height:70vh;overflow:auto;background:var(--s1);border-radius:8px;"><div style="padding:14px;font-size:12px;color:var(--text3);">⏳ Carregando documento…</div></div></div>`;
+    alvo.querySelector('[data-b]').onclick = e => fichaDocBaixar(k, e.currentTarget);
+    alvo.querySelector('[data-x]').onclick = () => { alvo.innerHTML = ''; };
+    alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const corpo = document.getElementById('fc-doc-corpo');
+    try {
+      const blob = await baixarBlob(a);
+      const n = a.name.toLowerCase(), mime = ehGoogle(a) ? 'application/pdf' : (a.mimeType || blob.type || '');
+      if (n.endsWith('.xml') || /xml/.test(mime)) {
+        const txt = await blob.text();
+        corpo.innerHTML = /<infNFe/i.test(txt) && typeof v2DanfeHtml === 'function' ? v2DanfeHtml(txt) : `<pre style="white-space:pre-wrap;font-size:11px;padding:10px;">${H(txt.slice(0, 200000))}</pre>`;
+      } else if (/\.(xls|xlsx|csv)$/.test(n) || /sheet|excel|csv/.test(mime)) {
+        const wb = XLSX.read(await blob.arrayBuffer(), { type: 'array' });
+        corpo.innerHTML = `<div class="v2-vw-sheet" style="padding:8px;">${wb.SheetNames.slice(0, 3).map(sn => `<h4>${H(sn)}</h4>` + XLSX.utils.sheet_to_html(wb.Sheets[sn], { header: '', footer: '' })).join('')}</div>`;
+        corpo.querySelectorAll('script').forEach(x => x.remove());
+      } else if (/^image\//.test(mime) || /\.(jpe?g|png|webp|gif)$/.test(n)) {
+        corpo.innerHTML = `<img src="${URL.createObjectURL(blob)}" style="max-width:100%;display:block;margin:auto;">`;
+      } else if (/pdf/.test(mime) || n.endsWith('.pdf')) {
+        await v2RenderPdf(corpo, blob);
+      } else {
+        corpo.innerHTML = `<div style="padding:14px;font-size:12px;">Esse tipo de arquivo não tem pré-visualização aqui — use ⬇ Baixar ou <a href="${H(a.webViewLink || '#')}" target="_blank" rel="noopener">abra no Drive ↗</a>.</div>`;
+      }
+    } catch (e) {
+      corpo.innerHTML = `<div style="padding:14px;font-size:12px;">⚠️ Não consegui abrir: ${H(e.message)} — <a href="https://drive.google.com/file/d/${a.id}/view" target="_blank" rel="noopener">abrir no Drive ↗</a></div>`;
+    }
+  }
 
   async function fichaAuditoria(r) {
     const alvo = document.getElementById('fc-aud');
