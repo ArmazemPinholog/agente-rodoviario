@@ -3309,6 +3309,12 @@ const VEICS = [
   {id:'bitrem',  i:'🚛', n:'Bitrem',       k:'até 57.000kg',maxKg:57000, maxCm:2500, cat:'pesado', aet:true,  emp:true},
   {id:'rodotrem',i:'🚛', n:'Rodotrem',     k:'até 74.000kg',maxKg:74000, maxCm:3000, cat:'pesado', aet:true,  emp:false},
   {id:'prancha',  i:'🚛', n:'Prancha',       k:'até 45.000kg',maxKg:45000, maxCm:2000, cat:'pesado', aet:true,  emp:false, prancha:true},
+  // Contêineres (03/12/2026) — medidas INTERNAS padrão ISO (dry box) e
+  // carga útil típica de tabela; o peso real permitido na estrada ainda
+  // depende do conjunto cavalo + porta-contêiner (lei da balança).
+  {id:'cont20',   i:'📦', n:"Contêiner 20'",  k:'até 28.200kg',maxKg:28200, maxCm:589,  cat:'pesado', aet:false, emp:true, container:true},
+  {id:'cont40',   i:'📦', n:"Contêiner 40'",  k:'até 26.700kg',maxKg:26700, maxCm:1203, cat:'pesado', aet:false, emp:true, container:true},
+  {id:'cont40hc', i:'📦', n:"Contêiner 40' HC",k:'até 26.500kg',maxKg:26500, maxCm:1203, cat:'pesado', aet:false, emp:true, container:true},
 ];
 // Corrigido em 30/08/2026 — trocado o índice fixo VEICS[5] por uma busca
 // pelo id ('carreta'), depois de inserir "Caminhão 3/4" no meio da
@@ -3707,6 +3713,8 @@ function limparTudo() {
 
   // Limpa simulador
   allocResult = null; allocViagens = [];
+  if (typeof confGrupoFlags !== 'undefined') { confGrupoFlags = {}; window.confGrupoNomes = null; }
+  if (typeof v3dLimpar === 'function') v3dLimpar();
   document.getElementById('alloc-card').style.display = 'none';
   document.getElementById('alloc-multi-result').style.display = 'none';
   document.getElementById('alloc-multi-result').innerHTML = '';
@@ -4088,6 +4096,9 @@ const BAU = {
   bitrem:   { c:2000, l:245, a:265 },
   rodotrem: { c:2500, l:245, a:265 },
   prancha:  { c:2000, l:300, a:50  },
+  cont20:   { c:589,  l:235, a:239 },
+  cont40:   { c:1203, l:235, a:239 },
+  cont40hc: { c:1203, l:235, a:269 },
 };
 
 const CORES = [
@@ -4116,7 +4127,17 @@ function runAlloc() {
   document.getElementById('alloc-emp-row').className =
     'danger-row ' + (empilhar ? 'on-danger' : 'off');
 
-  const allItems = parsedGroups.flatMap(g => g.items);
+  // 03/12/2026 — cada volume leva junto o grupo (linha colada = entrega/
+  // processo) e as marcações "não empilhar"/"frágil" escolhidas no painel
+  // da vista 3D (confGrupoFlags), pra arrumação respeitar a ordem de
+  // entrega e as restrições.
+  const flagsG = (typeof confGrupoFlags !== 'undefined') ? confGrupoFlags : {};
+  const allItems = parsedGroups.flatMap((g, gi) => g.items.map(it => ({
+    ...it, _grupo: gi,
+    _entrega: (flagsG[gi] && flagsG[gi].entrega) || (gi + 1),
+    _naoEmp: !!(flagsG[gi] && flagsG[gi].naoEmp),
+    _fragil: !!(flagsG[gi] && flagsG[gi].fragil),
+  })));
   if (!allItems.length) { alert('Cole os dados da carga primeiro!'); return; }
 
   const vid = selV ? selV.id : 'carreta';
@@ -4129,7 +4150,7 @@ function runAlloc() {
   let viagemN = 1;
 
   while (restantes.length > 0) {
-    const res = alocarCarga(restantes, bau, empilhar, orient);
+    const res = alocarCarga(restantes, bau, empilhar, orient, { maxKg: veiculo.maxKg || 0 });
 
     // Se nada coubeu, evita loop infinito
     if (res.placed.length === 0) break;
@@ -4137,7 +4158,8 @@ function runAlloc() {
     allocViagens.push({ n: viagemN, res, veiculo, bau });
     restantes = res.unplaced.map(p => ({
       comp: p.origComp, larg: p.origLarg, alt: p.origAlt,
-      pesoUnit: p.peso, _globalIdx: p._globalIdx || p.idx
+      pesoUnit: p.peso, _globalIdx: p._globalIdx ?? p.idx,
+      _grupo: p.grupo, _entrega: p.entrega, _naoEmp: p.naoEmp, _fragil: p.fragil
     }));
     viagemN++;
 
@@ -4240,6 +4262,7 @@ function renderMultiAlloc(viagens, empilhar, vid) {
     html += '</div>'; // fim viagem-panel
   });
 
+  html += '<div id="v3d-comparar" style="margin-top:6px;"></div>';
   wrap.innerHTML = html;
 
   // Desenha canvas com rAF
@@ -4249,6 +4272,7 @@ function renderMultiAlloc(viagens, empilhar, vid) {
       drawCanvas('cv-top-'+vi, v.res, 'top');
     });
     if (typeof v3dMostrar === 'function') v3dMostrar(0);
+    if (typeof v3dComparar === 'function') v3dComparar();
   }));
 
   // Gera romaneio
@@ -8707,6 +8731,7 @@ function relRenderKanban() {
         <span style="font-weight:800;font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escH(r.cliente || 'Sem cliente')}</span>
       </div>
       <div style="font-size:10px;color:var(--text3);padding-left:19px;">Ref: ${escH(r.referencia || '—')}</div>
+      ${podeEditar ? `<button type="button" class="v2-st-chip" onclick="event.stopPropagation();v2StatusRapido(${i}, this)" title="Mudar o status sem abrir o processo">📌 <span>${escH(r.status || 'Definir status')}</span> ▾</button>` : ''}
       ${rota ? `<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2);"><span style="font-size:13px;">📍</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${rota}</span></div>` : ''}
       ${r.dataCarregamento ? `<div style="display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text3);"><span style="font-size:13px;">📅</span><span>Coleta: ${escH(relFormatarDataBR(r.dataCarregamento))}</span></div>` : ''}
       <div style="margin-top:2px;">
@@ -13535,6 +13560,9 @@ function v2AbrirConformidadeCompleta() {
   const ta = document.getElementById('paste-input');
   if (typeof limparTudo === 'function') { try { limparTudo(); } catch (e) {} }
   ta.value = linhas.join('\n');
+  // Nomes das entregas na vista 3D (uma linha = um processo), válidos
+  // enquanto o texto colado não for mexido à mão.
+  window.confGrupoNomes = { texto: ta.value.trim(), nomes: comDims.map(({ r }) => [r.cliente, r.referencia].filter(Boolean).join(' · ')) };
   // Painel "de onde vieram esses dados" logo acima da área de colar
   let box = document.getElementById('v2-conf-origem');
   if (!box) {
@@ -16679,18 +16707,214 @@ function audRender() {
 </script>
 <script>
 // ══════════════════════════════════════════════════════════════════
-// CONFORMIDADE — VISTA 3D DO CARREGAMENTO (03/12/2026)
-// Substitui as vistas lateral/superior chapadas por uma cena 3D
-// (galpão, cavalo + carreta com baú transparente, caixas de papelão
-// saindo do chão e encaixando no baú). As POSIÇÕES vêm do mesmo motor
-// de sempre (alocarCarga): x = comprimento a partir da frente do baú,
-// y = largura, baseH = altura — aqui só desenhamos o resultado.
-// Three.js r147 (build não-módulo, com OrbitControls) via jsDelivr,
-// carregado só quando o simulador é usado.
+// CONFORMIDADE — VISTA 3D DO CARREGAMENTO (v2 — 03/12/2026)
+//  • Arrumação automática 3D: testa várias estratégias (ordem dos
+//    volumes × orientação) + o motor clássico, fica com a melhor e
+//    confere o resultado com um validador independente.
+//  • Respeita ordem de entrega (última entrega vai pro fundo), volumes
+//    "não empilhar" e "frágil" (só por cima) e o limite de peso do veículo.
+//  • Cena: galpão, cavalo/caminhão, baú, prancha ou contêiner; abas de
+//    veículo; cores por entrega; raio-X (transparência + corte);
+//    espaço livre; centro de gravidade e peso por eixo (estimativa);
+//    placas de carga perigosa; modo claro/escuro acompanhando o sistema.
+//  • Comparação: a mesma carga em todos os veículos.
+// Three.js r147 (não-módulo + OrbitControls) via jsDelivr, sob demanda.
 // ══════════════════════════════════════════════════════════════════
+var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
 (function () {
   const V = () => (typeof selV !== 'undefined' ? selV : null);
   const VG = () => (typeof allocViagens !== 'undefined' ? allocViagens : []);
+  const fmt = (n, d = 0) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const ENT_CORES = ['#3b82f6', '#f97316', '#10b981', '#a855f7', '#ef4444', '#eab308', '#06b6d4', '#ec4899', '#84cc16', '#f43f5e'];
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+  const nomeGrupo = gi => {
+    const cg = window.confGrupoNomes, ta = document.getElementById('paste-input');
+    if (cg && ta && ta.value.trim() === cg.texto && cg.nomes[gi]) return cg.nomes[gi];
+    return 'Grupo ' + (gi + 1);
+  };
+
+  // ═════════════ ARRUMAÇÃO AUTOMÁTICA 3D ═════════════
+  const classico = window.alocarCarga;
+  const EPS = 0.01;
+  function sobrepoe(a, b) {
+    return a.x < b.x + b.c - EPS && b.x < a.x + a.c - EPS &&
+           a.y < b.y + b.l - EPS && b.y < a.y + a.l - EPS &&
+           a.baseH < b.baseH + b.a - EPS && b.baseH < a.baseH + a.a - EPS;
+  }
+  function areaComum(a, b) {
+    const dx = Math.min(a.x + a.c, b.x + b.c) - Math.max(a.x, b.x);
+    const dy = Math.min(a.y + a.l, b.y + b.l) - Math.max(a.y, b.y);
+    return dx > 0 && dy > 0 ? dx * dy : 0;
+  }
+  // devolve {ok, camada} — base apoiada em ≥ 80% e sem desrespeitar restrições
+  function apoio(cand, peso, placed) {
+    if (cand.baseH < EPS) return { ok: true, camada: 0 };
+    let area = 0, camada = 0;
+    for (const p of placed) {
+      if (Math.abs(p.baseH + p.a - cand.baseH) > 0.5) continue;
+      const ac = areaComum(cand, p); if (!ac) continue;
+      if (p.naoEmp || p.fragil) return { ok: false };
+      if (peso > Math.max(p.peso * 1.25, p.peso + 40)) return { ok: false }; // pesado sobre leve, não
+      area += ac; camada = Math.max(camada, p.layer + 1);
+    }
+    return { ok: area >= cand.c * cand.l * 0.8 - EPS, camada };
+  }
+  function empacotar(caixas, bau, empilhar, pref, maxKg) {
+    const placed = [], unplaced = [];
+    let pts = [{ x: 0, y: 0, z: 0 }], peso = 0, limitadoPeso = false;
+    for (const cx of caixas) {
+      if (maxKg && peso + cx.peso > maxKg + 0.01) { unplaced.push({ ...cx, status: 'peso' }); limitadoPeso = true; continue; }
+      let ors = [[cx.comp, cx.larg], [cx.larg, cx.comp]].filter((o, i, arr) => i === 0 || o[0] !== arr[0][0])
+        .filter(([c, l]) => c <= bau.c && l <= bau.l && cx.alt <= bau.a);
+      if (!ors.length) { unplaced.push({ ...cx, status: 'fora' }); continue; }
+      if (pref === 'comp') ors.sort((a, b) => b[0] - a[0]);
+      if (pref === 'larg') ors.sort((a, b) => b[1] - a[1]);
+      let melhor = null;
+      for (const p of pts) {
+        if (!empilhar && p.z > EPS) continue;
+        if (melhor && (p.x > melhor.x + EPS)) break; // pts está ordenado por x
+        for (const [c, l] of ors) {
+          const cand = { x: p.x, y: p.y, baseH: p.z, c, l, a: cx.alt };
+          if (cand.x + c > bau.c + EPS || cand.y + l > bau.l + EPS || cand.baseH + cx.alt > bau.a + EPS) continue;
+          let bate = false;
+          for (const q of placed) if (sobrepoe(cand, q)) { bate = true; break; }
+          if (bate) continue;
+          const ap = apoio(cand, cx.peso, placed); if (!ap.ok) continue;
+          const nota = [cand.x, cand.baseH, cand.y];
+          if (!melhor || nota[0] < melhor.x - EPS || (Math.abs(nota[0] - melhor.x) <= EPS && (nota[1] < melhor.baseH - EPS || (Math.abs(nota[1] - melhor.baseH) <= EPS && nota[2] < melhor.y - EPS))))
+            melhor = { ...cand, camada: ap.camada };
+          if (pref !== 'auto') break; // orientação preferida: usa a primeira que couber
+        }
+      }
+      if (!melhor) { unplaced.push({ ...cx, status: 'fora' }); continue; }
+      const pl = { ...cx, c: melhor.c, l: melhor.l, a: cx.alt, x: melhor.x, y: melhor.y, baseH: melhor.baseH, layer: melhor.camada, status: 'ok' };
+      placed.push(pl); peso += cx.peso;
+      pts.push({ x: pl.x + pl.c, y: pl.y, z: pl.baseH }, { x: pl.x, y: pl.y + pl.l, z: pl.baseH }, { x: pl.x, y: pl.y, z: pl.baseH + pl.a });
+      pts = pts.filter(p => p.x < bau.c - EPS && p.y < bau.l - EPS && p.z < bau.a - EPS &&
+        !placed.some(q => p.x >= q.x - EPS && p.x < q.x + q.c - EPS && p.y >= q.y - EPS && p.y < q.y + q.l - EPS && p.z >= q.baseH - EPS && p.z < q.baseH + q.a - EPS));
+      pts.sort((a, b) => (a.x - b.x) || (a.z - b.z) || (a.y - b.y));
+    }
+    return { placed, unplaced, limitadoPeso };
+  }
+  function resumo(placed, unplaced, bau) {
+    const pesoTotal = [...placed, ...unplaced].reduce((s, c) => s + (c.peso || 0), 0);
+    const volUsado = placed.reduce((s, c) => s + c.c * c.l * c.a, 0);
+    const volBau = bau.c * bau.l * bau.a;
+    const compUsado = placed.length ? Math.max(...placed.map(p => p.x + p.c)) : 0;
+    return { placed, unplaced, bau, pesoTotal, volBau, volUsado, compUsado, ocupacaoVol: volBau ? volUsado / volBau : 0 };
+  }
+  function validar(placed, bau) {
+    const prob = [];
+    placed.forEach((p, i) => {
+      if (p.x < -EPS || p.y < -EPS || p.baseH < -EPS || p.x + p.c > bau.c + EPS || p.y + p.l > bau.l + EPS || p.baseH + p.a > bau.a + EPS) prob.push(p.label + ' fora do baú');
+      for (let j = i + 1; j < placed.length; j++) if (sobrepoe(p, placed[j])) prob.push(p.label + ' × ' + placed[j].label);
+      if (p.baseH > EPS) {
+        let area = 0; placed.forEach(q => { if (q !== p && Math.abs(q.baseH + q.a - p.baseH) <= 0.5) area += areaComum(p, q); });
+        if (area < p.c * p.l * 0.5) prob.push(p.label + ' sem apoio');
+      }
+    });
+    return prob;
+  }
+  window.alocarCarga = function (items, bau, empilhar, orient, opts) {
+    opts = opts || {};
+    const t0 = performance.now();
+    const maxKg = opts.maxKg || 0;
+    const base = items.map((it, idx) => ({
+      comp: it.comp, larg: it.larg, alt: it.alt, peso: it.pesoUnit || 0,
+      idx, label: 'Cx ' + (idx + 1), origComp: it.comp, origLarg: it.larg, origAlt: it.alt,
+      grupo: it._grupo || 0, entrega: it._entrega || 1, naoEmp: !!it._naoEmp, fragil: !!it._fragil, _globalIdx: it._globalIdx,
+    }));
+    const temRestricao = base.some(b => b.naoEmp || b.fragil) || new Set(base.map(b => b.entrega)).size > 1;
+    const ordens = [
+      ['maior volume', (a, b) => b.comp * b.larg * b.alt - a.comp * a.larg * a.alt],
+      ['maior base', (a, b) => b.comp * b.larg - a.comp * a.larg],
+      ['mais alto', (a, b) => b.alt - a.alt || b.comp * b.larg - a.comp * a.larg],
+      ['mais comprido', (a, b) => b.comp - a.comp || b.larg - a.larg],
+      ['mais pesado', (a, b) => b.peso - a.peso],
+    ];
+    const prefs = orient === 'auto' ? ['auto', 'comp', 'larg'] : [orient];
+    let lim = base.length > 400 ? 1 : base.length > 150 ? 2 : ordens.length;
+    if (opts.rapido) lim = 1;
+    const candidatos = [];
+    for (const [nome, fn] of ordens.slice(0, lim)) {
+      for (const pref of (opts.rapido ? ['auto'] : prefs)) {
+        const ord = [...base].sort((a, b) => (b.entrega - a.entrega) || ((a.fragil ? 1 : 0) - (b.fragil ? 1 : 0)) || fn(a, b));
+        const r = empacotar(ord, bau, empilhar, pref, maxKg);
+        candidatos.push({ nome: nome + (pref === 'auto' ? '' : pref === 'comp' ? ' · comprimento p/ frente' : ' · largura p/ frente'), ...r });
+      }
+    }
+    if (!temRestricao && typeof classico === 'function' && !opts.rapido) {
+      const r = classico(items, bau, empilhar, orient);
+      const peso = r.placed.reduce((s, p) => s + (p.peso || 0), 0);
+      if (!maxKg || peso <= maxKg + 0.01) {
+        r.placed.forEach(p => { const b = base[p.idx]; Object.assign(p, { grupo: b.grupo, entrega: b.entrega, naoEmp: false, fragil: false, _globalIdx: b._globalIdx }); });
+        r.unplaced.forEach(p => { const b = base[p.idx]; Object.assign(p, { grupo: b.grupo, entrega: b.entrega, _globalIdx: b._globalIdx }); });
+        candidatos.push({ nome: 'faixas (motor clássico)', placed: r.placed, unplaced: r.unplaced, limitadoPeso: false });
+      }
+    }
+    const volOf = c => c.placed.reduce((s, p) => s + p.c * p.l * p.a, 0);
+    const compOf = c => c.placed.length ? Math.max(...c.placed.map(p => p.x + p.c)) : 0;
+    candidatos.sort((a, b) => (b.placed.length - a.placed.length) || (volOf(b) - volOf(a)) || (compOf(a) - compOf(b)));
+    const best = candidatos[0];
+    const res = resumo(best.placed, best.unplaced, bau);
+    res.estrategia = best.nome;
+    res.combinacoes = candidatos.length;
+    res.tempoMs = Math.round(performance.now() - t0);
+    res.problemas = validar(best.placed, bau);
+    res.limitadoPeso = best.limitadoPeso;
+    return res;
+  };
+
+  // ═════════════ COMPARAR VEÍCULOS ═════════════
+  window.v3dComparar = function () {
+    const box = document.getElementById('v3d-comparar');
+    if (!box || typeof parsedGroups === 'undefined' || !parsedGroups.length) return;
+    const empilhar = document.getElementById('alloc-emp')?.checked;
+    const orient = document.getElementById('alloc-orient')?.value || 'auto';
+    const itens = parsedGroups.flatMap((g, gi) => g.items.map(it => ({ ...it, _grupo: gi,
+      _entrega: (confGrupoFlags[gi] && confGrupoFlags[gi].entrega) || gi + 1,
+      _naoEmp: !!(confGrupoFlags[gi] && confGrupoFlags[gi].naoEmp), _fragil: !!(confGrupoFlags[gi] && confGrupoFlags[gi].fragil) })));
+    const total = itens.length, pesoTotal = itens.reduce((s, i) => s + (i.pesoUnit || 0), 0);
+    const linhas = VEICS.filter(v => BAU[v.id]).map(v => {
+      const bau = BAU[v.id];
+      let rest = itens.map((x, i) => ({ ...x, _globalIdx: i })), viagens = 0, prim = null;
+      while (rest.length && viagens < 12) {
+        const r = alocarCarga(rest, bau, empilhar, orient, { maxKg: v.maxKg, rapido: true });
+        if (!r.placed.length) break;
+        if (!prim) prim = r;
+        viagens++;
+        rest = r.unplaced.map(p => ({ comp: p.origComp, larg: p.origLarg, alt: p.origAlt, pesoUnit: p.peso, _grupo: p.grupo, _entrega: p.entrega, _naoEmp: p.naoEmp, _fragil: p.fragil }));
+      }
+      const vol1 = prim ? prim.placed.length : 0;
+      const peso1 = prim ? prim.placed.reduce((s, p) => s + p.peso, 0) : 0;
+      return { v, viagens: rest.length ? null : viagens, vol1, rest1: total - vol1, peso1, aprov: prim ? prim.ocupacaoVol * 100 : 0, naoCabe: rest.length };
+    });
+    const umaViagem = linhas.filter(l => l.viagens === 1).sort((a, b) => b.aprov - a.aprov);
+    const recomendado = umaViagem[0] ? umaViagem[0].v.id : null;
+    const atual = V() && V().id;
+    box.innerHTML = `<details class="v3d-cmp" open><summary>⚖️ Comparar veículos <small>mesma carga: ${total} volumes · ${fmt(pesoTotal)} kg</small></summary>
+      <div class="v3d-cmp-wrap"><table><thead><tr><th>Veículo</th><th>Vão na 1ª viagem</th><th>Ficam</th><th>Peso</th><th>Aproveitamento</th><th>Viagens</th><th></th></tr></thead><tbody>
+      ${linhas.map(l => `<tr class="${l.v.id === atual ? 'atual' : ''}">
+        <td>${l.v.i} ${l.v.n}${l.v.id === recomendado ? ' <span class="v3d-tag">recomendado</span>' : ''}</td>
+        <td>${l.vol1}/${total}</td><td>${l.rest1 || '—'}</td><td>${fmt(l.peso1)} kg</td>
+        <td><div class="v3d-bar"><i style="width:${Math.min(100, l.aprov).toFixed(0)}%"></i></div>${fmt(l.aprov, 1)}%</td>
+        <td>${l.viagens == null ? '<span style="color:#ef4444">não cabe</span>' : l.viagens}</td>
+        <td>${l.v.id === atual ? '<b>em uso</b>' : `<button class="btn btn-ghost btn-sm" onclick="v3dTrocarVeiculo('${l.v.id}')">Usar</button>`}</td></tr>`).join('')}
+      </tbody></table></div><div class="v3d-cmp-nota">Simulação rápida por veículo (uma estratégia); o veículo escolhido acima usa a arrumação completa. "Recomendado" = leva tudo numa viagem com o melhor aproveitamento.</div></details>`;
+  };
+  window.v3dTrocarVeiculo = function (id) {
+    const i = VEICS.findIndex(v => v.id === id); if (i < 0) return;
+    const el = document.querySelectorAll('#vsel .vc')[i] || document.createElement('div');
+    window.__v3dSemAnim = false;
+    selVeiculo(id, el);
+  };
+  window.v3dAlterarGrupo = function (gi, campo, valor) {
+    confGrupoFlags[gi] = Object.assign({}, confGrupoFlags[gi], { [campo]: valor });
+    window.__v3dSemAnim = true;
+    if (typeof runAlloc === 'function') runAlloc();
+  };
+
+  // ═════════════ BIBLIOTECA ═════════════
   let libPromise = null;
   function carregarLib() {
     if (window.THREE && THREE.OrbitControls) return Promise.resolve();
@@ -16706,47 +16930,98 @@ function audRender() {
     return libPromise;
   }
 
-  // ── estilos ──
+  // ═════════════ ESTILOS ═════════════
   const css = document.createElement('style');
   css.textContent = `
-  .v3d-stage{position:relative;width:100%;height:470px;border-radius:14px;overflow:hidden;background:#0c0f14;border:1px solid #1e2632;user-select:none;touch-action:none;}
+  .v3d-stage{position:relative;width:100%;height:520px;border-radius:14px;overflow:hidden;background:#0c0f14;border:1px solid #1e2632;user-select:none;touch-action:none;}
+  .v3d-stage.claro{background:#e8ecf1;border-color:#d3d9e2;}
   .v3d-stage:fullscreen{height:100%;border-radius:0;}
   .v3d-stage canvas{display:block;width:100%!important;height:100%!important;cursor:grab;}
   .v3d-stage canvas:active{cursor:grabbing;}
-  .v3d-glass{position:absolute;background:rgba(14,18,25,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.09);color:#e7edf5;border-radius:11px;font-family:Inter,system-ui,sans-serif;}
-  .v3d-title{left:12px;top:12px;padding:8px 12px;font-size:12px;line-height:1.35;max-width:62%;}
+  .v3d-glass{position:absolute;background:rgba(14,18,25,.76);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.09);color:#e7edf5;border-radius:11px;font-family:Inter,system-ui,sans-serif;}
+  .claro .v3d-glass{background:rgba(255,255,255,.84);color:#0f172a;border-color:rgba(15,23,42,.10);box-shadow:0 4px 18px rgba(15,23,42,.08);}
+  .v3d-title{left:12px;top:12px;padding:8px 12px;font-size:12px;line-height:1.35;max-width:44%;}
   .v3d-title b{font-size:13px;letter-spacing:.2px;}
   .v3d-title small{color:#9aa7b8;font-size:10.5px;}
-  .v3d-cams{right:12px;top:12px;padding:4px;display:flex;gap:3px;}
-  .v3d-cams button,.v3d-ctrl button{background:transparent;border:0;color:#c9d3df;font-size:11px;font-weight:600;padding:6px 9px;border-radius:8px;cursor:pointer;white-space:nowrap;}
-  .v3d-cams button:hover,.v3d-ctrl button:hover{background:rgba(255,255,255,.08);color:#fff;}
-  .v3d-cams button.on,.v3d-ctrl button.on{background:#f8fafc;color:#0c0f14;}
+  .claro .v3d-title small{color:#64748b;}
+  .v3d-veics{left:50%;transform:translateX(-50%);top:12px;padding:4px;display:flex;gap:2px;max-width:calc(100% - 24px);overflow-x:auto;scrollbar-width:none;}
+  .v3d-veics::-webkit-scrollbar{display:none;}
+  .v3d-cams{right:12px;top:64px;padding:4px;display:flex;flex-direction:column;gap:2px;}
+  .v3d-stage button.v3b{background:transparent;border:0;color:#c9d3df;font-size:11px;font-weight:600;padding:6px 9px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit;}
+  .claro button.v3b{color:#334155;}
+  .v3d-stage button.v3b:hover{background:rgba(255,255,255,.09);color:#fff;}
+  .claro button.v3b:hover{background:rgba(15,23,42,.06);color:#0f172a;}
+  .v3d-stage button.v3b.on{background:#f8fafc;color:#0c0f14;}
+  .claro button.v3b.on{background:#0f172a;color:#fff;}
+  .v3d-title{top:60px;}
   .v3d-stats{left:12px;bottom:14px;padding:10px 12px;display:grid;grid-template-columns:repeat(2,minmax(84px,auto));gap:8px 16px;}
   .v3d-stats div span{display:block;font-size:9.5px;color:#8c99aa;text-transform:uppercase;letter-spacing:.9px;}
-  .v3d-stats div b{font-family:'JetBrains Mono',monospace;font-size:15px;color:#fff;}
+  .v3d-stats div b{font-family:'JetBrains Mono',monospace;font-size:15px;}
+  .v3d-stats .v3d-eixo{grid-column:1/-1;font-size:11px;border-top:1px solid rgba(127,140,160,.25);padding-top:6px;}
   .v3d-ctrl{right:12px;bottom:14px;padding:4px;display:flex;gap:2px;align-items:center;}
-  .v3d-ctrl .sep{width:1px;height:18px;background:rgba(255,255,255,.12);margin:0 3px;}
-  .v3d-prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.06);}
+  .v3d-ctrl .sep{width:1px;height:18px;background:rgba(127,140,160,.3);margin:0 3px;}
+  .v3d-prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(127,140,160,.15);}
   .v3d-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f59e0b,#fbbf24);transition:width .12s linear;}
-  .v3d-tip{pointer-events:none;padding:6px 9px;font-size:11px;display:none;white-space:nowrap;z-index:3;}
+  .v3d-tip{pointer-events:none;padding:6px 9px;font-size:11px;display:none;white-space:nowrap;z-index:5;}
   .v3d-msg{left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 16px;font-size:12.5px;text-align:center;}
-  .v3d-toast{left:50%;top:14px;transform:translateX(-50%);padding:7px 14px;font-size:12px;font-weight:600;opacity:0;transition:opacity .4s;pointer-events:none;}
+  .v3d-toast{left:50%;top:60px;transform:translateX(-50%);padding:7px 14px;font-size:12px;font-weight:600;opacity:0;transition:opacity .4s;pointer-events:none;z-index:4;}
+  .v3d-side{right:104px;top:60px;bottom:64px;width:290px;padding:12px;overflow-y:auto;display:none;font-size:12px;z-index:3;}
+  .v3d-stage.side-on .v3d-side{display:block;}
+  .v3d-side label{text-transform:none!important;letter-spacing:normal!important;font-weight:500;color:inherit!important;}
+  .v3d-side h5{margin:12px 0 6px;font-size:10px;text-transform:uppercase;letter-spacing:1.1px;color:#8c99aa;font-weight:700;}
+  .v3d-side h5:first-child{margin-top:0;}
+  .v3d-kv{display:flex;justify-content:space-between;gap:8px;padding:2px 0;}
+  .v3d-kv span{color:#9aa7b8;} .claro .v3d-kv span{color:#64748b;}
+  .v3d-kv b{text-align:right;font-weight:600;}
+  .v3d-ent{border:1px solid rgba(127,140,160,.22);border-radius:9px;padding:7px 8px;margin-bottom:6px;}
+  .v3d-ent-top{display:flex;align-items:center;gap:7px;}
+  .v3d-ent-top i{width:12px;height:12px;border-radius:3px;flex:none;}
+  .v3d-ent-top b{flex:1;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .v3d-ent-top select{font-size:11px;padding:2px 4px;border-radius:6px;width:auto;background:transparent;color:inherit;border:1px solid rgba(127,140,160,.35);}
+  .v3d-ent-top select option{color:#0f172a;}
+  .v3d-ent small{display:block;color:#8c99aa;margin:3px 0 4px 19px;}
+  .v3d-ent label{display:inline-flex;align-items:center;gap:4px;margin:0 10px 0 19px;font-size:11px;cursor:pointer;}
+  .v3d-ent label+label{margin-left:0;}
+  .v3d-ent input{width:auto;margin:0;}
+  .v3d-seg{display:flex;gap:3px;background:rgba(127,140,160,.14);border-radius:8px;padding:3px;}
+  .v3d-seg button.v3b{flex:1;}
+  .v3d-side input[type=range]{width:100%;margin:4px 0 2px;accent-color:#f59e0b;padding:0;}
+  .v3d-chk{display:flex;align-items:center;gap:7px;margin:5px 0;cursor:pointer;}
+  .v3d-chk input{width:auto;margin:0;}
+  .v3d-ok{color:#10b981;} .v3d-warn{color:#f59e0b;} .v3d-bad{color:#ef4444;}
+  .v3d-axle{height:7px;border-radius:4px;background:rgba(127,140,160,.2);overflow:hidden;margin:3px 0 6px;}
+  .v3d-axle i{display:block;height:100%;}
+  .v3d-cmp{background:var(--s2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;}
+  .v3d-cmp summary{cursor:pointer;font-weight:700;font-size:13px;}
+  .v3d-cmp summary small{font-weight:500;color:var(--text3);margin-left:6px;}
+  .v3d-cmp-wrap{overflow-x:auto;margin-top:8px;}
+  .v3d-cmp table{width:100%;border-collapse:collapse;font-size:12px;}
+  .v3d-cmp th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:var(--text3);padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  .v3d-cmp td{padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  .v3d-cmp tr.atual td{background:rgba(245,158,11,.08);}
+  .v3d-cmp .btn-sm{padding:3px 10px;font-size:11px;margin:0;width:auto;}
+  .v3d-bar{display:inline-block;width:60px;height:6px;border-radius:3px;background:var(--border);margin-right:6px;vertical-align:middle;overflow:hidden;}
+  .v3d-bar i{display:block;height:100%;background:#10b981;}
+  .v3d-tag{font-size:9.5px;font-weight:700;color:#10b981;border:1px solid #10b981;border-radius:6px;padding:1px 5px;margin-left:4px;}
+  .v3d-cmp-nota{font-size:10.5px;color:var(--text3);margin-top:6px;}
   @media (max-width:640px){
-    .v3d-stage{height:400px;}
-    .v3d-title{max-width:calc(100% - 24px);}
-    .v3d-cams{top:auto;bottom:62px;right:12px;}
+    .v3d-stage{height:470px;}
+    .v3d-title{max-width:calc(100% - 70px);top:56px;}
+    .v3d-title small{display:none;}
+    .v3d-cams{top:56px;}
     .v3d-stats{grid-template-columns:repeat(2,auto);gap:6px 12px;padding:8px 10px;bottom:62px;display:none;}
     .v3d-stage.v3d-show-stats .v3d-stats{display:grid;}
     .v3d-ctrl{left:12px;right:12px;bottom:12px;justify-content:space-between;}
-    .v3d-ctrl button{padding:7px 7px;}
+    .v3d-ctrl button.v3b{padding:7px 6px;}
     .v3d-toast{top:auto;bottom:108px;white-space:nowrap;}
+    .v3d-side{left:8px;right:8px;width:auto;top:auto;bottom:58px;max-height:60%;}
   }`;
   document.head.appendChild(css);
 
-  const cenas = {};           // vi -> instância ativa
+  const cenas = {};
   const texCache = {};
 
-  // ── texturas feitas em canvas (sem baixar imagem nenhuma) ──
+  // ═════════════ TEXTURAS (canvas) ═════════════
   function cnv(w, h, fn) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     fn(c.getContext('2d'), w, h);
@@ -16755,141 +17030,162 @@ function audRender() {
     return t;
   }
   function ruido(g, w, h, n, cores) {
-    for (let i = 0; i < n; i++) {
-      g.fillStyle = cores[i % cores.length];
-      g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
-    }
+    for (let i = 0; i < n; i++) { g.fillStyle = cores[i % cores.length]; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2); }
   }
   const KRAFT = ['#c99a62', '#bd8c54', '#d3a670', '#b58450', '#c7965c'];
-  function texCaixa(v, face, filme) {
-    const k = v + face + (filme ? 'f' : '');
+  function texCaixa(v, face, filme, perigo) {
+    const k = v + face + (filme ? 'f' : '') + (perigo ? 'p' : '');
     if (texCache[k]) return texCache[k];
     return texCache[k] = cnv(256, 256, (g, w, h) => {
       g.fillStyle = KRAFT[v]; g.fillRect(0, 0, w, h);
       ruido(g, w, h, 2600, ['rgba(90,55,20,.10)', 'rgba(255,235,200,.10)', 'rgba(70,40,10,.06)']);
-      // ondulação do papelão
       g.strokeStyle = 'rgba(90,55,20,.05)'; g.lineWidth = 2;
       for (let x = 0; x < w; x += 7) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
       if (face === 'top') {
-        // fita adesiva no meio
         const gr = g.createLinearGradient(w * .4, 0, w * .6, 0);
         gr.addColorStop(0, 'rgba(225,196,150,.85)'); gr.addColorStop(.5, 'rgba(245,225,190,.95)'); gr.addColorStop(1, 'rgba(215,186,140,.85)');
         g.fillStyle = gr; g.fillRect(w * .41, 0, w * .18, h);
-        g.strokeStyle = 'rgba(80,50,20,.35)'; g.lineWidth = 2;
-        g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+        g.strokeStyle = 'rgba(80,50,20,.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
       } else {
-        // etiqueta + setas "este lado para cima"
         g.fillStyle = 'rgba(250,248,240,.92)'; g.fillRect(w * .1, h * .12, w * .34, h * .22);
         g.fillStyle = 'rgba(40,40,40,.55)';
         for (let i = 0; i < 4; i++) g.fillRect(w * .13, h * (.16 + i * .045), w * (.28 - i * .05), 3);
-        g.fillStyle = 'rgba(55,35,15,.6)';
-        [w * .68, w * .8].forEach(x => {
-          g.beginPath(); g.moveTo(x, h * .62); g.lineTo(x - 11, h * .74); g.lineTo(x + 11, h * .74); g.closePath(); g.fill();
-          g.fillRect(x - 3, h * .74, 6, h * .1);
-        });
-        g.fillRect(w * .62, h * .87, w * .26, 3);
+        if (perigo) {
+          // losango de risco (genérico)
+          g.save(); g.translate(w * .72, h * .66); g.rotate(Math.PI / 4);
+          g.fillStyle = '#fff'; g.fillRect(-34, -34, 68, 68); g.strokeStyle = '#d00'; g.lineWidth = 5; g.strokeRect(-30, -30, 60, 60); g.restore();
+          g.fillStyle = '#111'; g.font = 'bold 26px Arial'; g.textAlign = 'center'; g.fillText('!', w * .72, h * .7);
+        } else {
+          g.fillStyle = 'rgba(55,35,15,.6)';
+          [w * .68, w * .8].forEach(x => { g.beginPath(); g.moveTo(x, h * .62); g.lineTo(x - 11, h * .74); g.lineTo(x + 11, h * .74); g.closePath(); g.fill(); g.fillRect(x - 3, h * .74, 6, h * .1); });
+          g.fillRect(w * .62, h * .87, w * .26, 3);
+        }
       }
       g.strokeStyle = 'rgba(70,42,15,.35)'; g.lineWidth = 6; g.strokeRect(0, 0, w, h);
-      if (filme) { g.fillStyle = 'rgba(235,242,250,.28)'; g.fillRect(0, 0, w, h);
+      if (filme) {
+        g.fillStyle = 'rgba(235,242,250,.28)'; g.fillRect(0, 0, w, h);
         g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 3;
-        for (let y = 10; y < h; y += 22) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + 14); g.stroke(); } }
+        for (let y = 10; y < h; y += 22) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + 14); g.stroke(); }
+      }
     });
   }
   function texMadeira() {
     if (texCache.mad) return texCache.mad;
     const t = cnv(512, 128, (g, w, h) => {
       g.fillStyle = '#7a5434'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 8; i++) {
-        g.fillStyle = ['#7e5737', '#71492c', '#86603e', '#6c4529'][i % 4];
-        g.fillRect(0, i * 16, w, 15);
-        g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, i * 16 + 15, w, 1);
-      }
+      for (let i = 0; i < 8; i++) { g.fillStyle = ['#7e5737', '#71492c', '#86603e', '#6c4529'][i % 4]; g.fillRect(0, i * 16, w, 15); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, i * 16 + 15, w, 1); }
       ruido(g, w, h, 3000, ['rgba(0,0,0,.08)', 'rgba(255,220,180,.06)']);
     });
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return texCache.mad = t;
   }
-  function texConcreto() {
-    if (texCache.conc) return texCache.conc;
+  function texConcreto(claro) {
+    const k = 'conc' + claro;
+    if (texCache[k]) return texCache[k];
     const t = cnv(256, 256, (g, w, h) => {
-      g.fillStyle = '#23272e'; g.fillRect(0, 0, w, h);
-      ruido(g, w, h, 6000, ['rgba(255,255,255,.035)', 'rgba(0,0,0,.18)', 'rgba(255,255,255,.02)']);
-      g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
+      g.fillStyle = claro ? '#c9cfd8' : '#23272e'; g.fillRect(0, 0, w, h);
+      ruido(g, w, h, 6000, claro ? ['rgba(255,255,255,.18)', 'rgba(0,0,0,.05)'] : ['rgba(255,255,255,.035)', 'rgba(0,0,0,.18)', 'rgba(255,255,255,.02)']);
+      g.strokeStyle = claro ? 'rgba(0,0,0,.08)' : 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
     });
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(24, 18);
-    return texCache.conc = t;
+    return texCache[k] = t;
   }
-  function texPorta(n) {
+  function texPorta(n, claro) {
     return cnv(256, 320, (g, w, h) => {
-      g.fillStyle = '#4a5260'; g.fillRect(0, 0, w, h);
-      for (let y = 34; y < h; y += 12) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, y, w, 2); g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(0, y + 2, w, 1); }
+      g.fillStyle = claro ? '#9aa4b2' : '#4a5260'; g.fillRect(0, 0, w, h);
+      for (let y = 34; y < h; y += 12) { g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, y, w, 2); g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, y + 2, w, 1); }
       g.fillStyle = '#1b1f26'; g.fillRect(0, 0, w, 30);
-      g.fillStyle = '#fbbf24'; g.font = 'bold 20px Inter,Arial'; g.textAlign = 'center';
-      g.fillText('DOCA ' + String(n).padStart(2, '0'), w / 2, 22);
+      g.fillStyle = '#fbbf24'; g.font = 'bold 20px Inter,Arial'; g.textAlign = 'center'; g.fillText('DOCA ' + String(n).padStart(2, '0'), w / 2, 22);
     });
   }
   function texListra() {
     if (texCache.lis) return texCache.lis;
-    const t = cnv(128, 128, (g, w, h) => {
+    return texCache.lis = cnv(128, 128, (g, w, h) => {
       g.fillStyle = '#111'; g.fillRect(0, 0, w, h); g.fillStyle = '#f5b301';
       for (let i = -h; i < w; i += 32) { g.beginPath(); g.moveTo(i, h); g.lineTo(i + 16, h); g.lineTo(i + 16 + h, 0); g.lineTo(i + h, 0); g.closePath(); g.fill(); }
     });
-    return texCache.lis = t;
+  }
+  function texConteiner(cor) {
+    const k = 'ct' + cor; if (texCache[k]) return texCache[k];
+    const t = cnv(256, 128, (g, w, h) => {
+      for (let x = 0; x < w; x += 16) {
+        const gr = g.createLinearGradient(x, 0, x + 16, 0);
+        gr.addColorStop(0, cor); gr.addColorStop(.5, '#ffffff'); gr.addColorStop(1, cor);
+        g.fillStyle = gr; g.globalAlpha = 1; g.fillRect(x, 0, 16, h);
+        g.globalAlpha = .55; g.fillStyle = cor; g.fillRect(x, 0, 16, h); g.globalAlpha = 1;
+      }
+    });
+    t.wrapS = THREE.RepeatWrapping; return texCache[k] = t;
+  }
+  function texPlacaONU() {
+    if (texCache.onu) return texCache.onu;
+    return texCache.onu = cnv(256, 160, (g, w, h) => {
+      g.fillStyle = '#f97316'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
+      g.beginPath(); g.moveTo(5, h / 2); g.lineTo(w - 5, h / 2); g.stroke();
+    });
   }
 
-  // ── monta a cena de uma viagem ──
-  function criarCena(host, viagem, vi) {
+  // ═════════════ CENA ═════════════
+  function criarCena(host, viagem, vi, semAnim) {
     const T = THREE;
-    const vid = (V() && V().id) || 'carreta';
-    const vnome = (V() && V().n) || 'Carreta';
+    const claro = document.documentElement.getAttribute('data-theme') === 'light';
+    const veic = V() || {};
+    const vid = veic.id || 'carreta';
+    const vnome = veic.n || 'Carreta';
     const bau = viagem.bau;
     const C = bau.c / 100, L = bau.l / 100, A = bau.a / 100;
-    const semi = ['carreta', 'bitrem', 'rodotrem', 'gb', 'prancha'].includes(vid);
+    const conteiner = !!veic.container;
+    const semi = conteiner || ['carreta', 'bitrem', 'rodotrem', 'gb', 'prancha'].includes(vid);
     const aberto = vid === 'prancha' || vid === 'gb';
     const leve = ['fiorino', 'van'].includes(vid);
-    const deckY = semi ? (vid === 'prancha' ? 0.95 : 1.32) : (leve ? 0.62 : 1.12);
+    const deckY = conteiner ? 1.52 : semi ? (vid === 'prancha' ? 0.95 : 1.32) : (leve ? 0.62 : 1.12);
     const placed = viagem.res.placed.slice();
     const fora = viagem.res.unplaced.length;
-    const pesoMax = (V() && V().maxKg) || 0;
+    const pesoMax = veic.maxKg || 0;
+    const perigosa = !!document.getElementById('danger-chk')?.checked;
+    const grupos = [...new Set(placed.map(p => p.grupo || 0))].sort((a, b) => a - b);
+    const nGruposTot = (typeof parsedGroups !== 'undefined' ? parsedGroups.length : 1) || 1;
+    const corEntrega = gi => ENT_CORES[gi % ENT_CORES.length];
 
     host.innerHTML = '';
     const stage = document.createElement('div');
-    stage.className = 'v3d-stage';
+    stage.className = 'v3d-stage' + (claro ? ' claro' : '');
     host.appendChild(stage);
 
     const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = claro ? 0.95 : 1.05;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.localClippingEnabled = true;
     stage.appendChild(renderer.domElement);
 
+    const fundo = claro ? 0xe8ecf1 : 0x0c0f14;
     const scene = new T.Scene();
-    scene.background = new T.Color(0x0c0f14);
-    scene.fog = new T.Fog(0x0c0f14, 34, 95);
-
+    scene.background = new T.Color(fundo);
+    scene.fog = new T.Fog(fundo, 34, 95);
     const camera = new T.PerspectiveCamera(38, 1, 0.1, 300);
     const controls = new T.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true; controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.485; controls.minDistance = 3; controls.maxDistance = 70;
     controls.autoRotateSpeed = 0.6;
 
-    // luzes
-    scene.add(new T.HemisphereLight(0xdfe7f2, 0x15181d, 0.55));
-    scene.add(new T.AmbientLight(0xffffff, 0.12));
-    const sol = new T.DirectionalLight(0xffffff, 1.05);
+    scene.add(new T.HemisphereLight(claro ? 0xffffff : 0xdfe7f2, claro ? 0x8a929c : 0x15181d, claro ? 0.75 : 0.55));
+    scene.add(new T.AmbientLight(0xffffff, claro ? 0.22 : 0.12));
+    const sol = new T.DirectionalLight(0xffffff, claro ? 0.95 : 1.05);
     sol.position.set(C / 2 + 7, 17, 11); sol.target.position.set(C / 2, 0, 0);
     sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048);
     const sc = sol.shadow.camera; const ext = Math.max(C, 8) / 2 + 9;
     sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 60;
     sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.02;
     scene.add(sol, sol.target);
-    const quente = new T.PointLight(0xffd9a0, 0.5, 30); quente.position.set(C + 2, 7, 6); scene.add(quente);
+    const quente = new T.PointLight(0xffd9a0, claro ? 0.25 : 0.5, 30); quente.position.set(C + 2, 7, 6); scene.add(quente);
 
     const geoms = [], mats = [];
-    const M = (o) => { const m = new T.MeshStandardMaterial(o); mats.push(m); return m; };
+    const M = o => { const m = new T.MeshStandardMaterial(o); mats.push(m); return m; };
     function caixa(w, h, d, mat, x, y, z, sombra = true) {
       const g = new T.BoxGeometry(w, h, d); geoms.push(g);
       const m = new T.Mesh(g, mat); m.position.set(x, y, z);
@@ -16901,42 +17197,45 @@ function audRender() {
       if (eixo === 'z') m.rotation.x = Math.PI / 2; if (eixo === 'x') m.rotation.z = Math.PI / 2;
       m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
     }
+    function plano(w, h, mat, x, y, z, ry, rx) {
+      const p = new T.Mesh(new T.PlaneGeometry(w, h), mat); geoms.push(p.geometry);
+      p.position.set(x, y, z); if (ry) p.rotation.y = ry; if (rx) p.rotation.x = rx; p.renderOrder = 2; scene.add(p); return p;
+    }
 
     // ── galpão ──
-    const piso = new T.Mesh(new T.PlaneGeometry(160, 120), M({ map: texConcreto(), roughness: 0.82, metalness: 0.05 }));
+    const piso = new T.Mesh(new T.PlaneGeometry(160, 120), M({ map: texConcreto(claro), roughness: 0.82, metalness: 0.05 }));
     geoms.push(piso.geometry); piso.rotation.x = -Math.PI / 2; piso.position.set(C / 2, 0, 8); piso.receiveShadow = true; scene.add(piso);
-    const amarelo = M({ color: 0xf5b301, roughness: 0.6, emissive: 0x3a2a00 });
-    const branco = M({ color: 0xe8edf3, roughness: 0.7 });
-    const faixa = (x0, x1, z, w, m) => { const p = caixa(x1 - x0, 0.004, w, m, (x0 + x1) / 2, 0.003, z, false); p.castShadow = false; };
+    const amarelo = M({ color: 0xf5b301, roughness: 0.6, emissive: claro ? 0x000000 : 0x3a2a00 });
+    const branco = M({ color: claro ? 0xffffff : 0xe8edf3, roughness: 0.7 });
+    const faixa = (x0, x1, z, w, m) => caixa(x1 - x0, 0.004, w, m, (x0 + x1) / 2, 0.003, z, false);
     faixa(-7, C + 4, -(L / 2 + 0.9), 0.12, amarelo);
     faixa(-7, C + 4, (L / 2 + 0.9), 0.12, amarelo);
     for (let x = -6; x < C + 4; x += 2.2) faixa(x, x + 1.2, L / 2 + 8.6, 0.12, branco);
     faixa(-7, C + 4, -(L / 2 + 5.6), 0.12, amarelo);
     const paredeX = C + 4.6;
-    const parede = M({ color: 0x161a21, roughness: 1 });
+    const parede = M({ color: claro ? 0xf1f3f6 : 0x161a21, roughness: 1 });
     caixa(0.3, 11, 70, parede, paredeX + 0.15, 5.5, 4, false);
     caixa(C + 70, 11, 0.3, parede, C / 2, 5.5, -16, false);
+    const pretoBorr = M({ color: 0x111111, roughness: 0.9 });
     [-6.5, 0, 6.5].forEach((z, i) => {
-      const porta = new T.Mesh(new T.PlaneGeometry(3.4, 4.2), M({ map: texPorta(i + 2), roughness: 0.6, metalness: 0.3 }));
+      const porta = new T.Mesh(new T.PlaneGeometry(3.4, 4.2), M({ map: texPorta(i + 2, claro), roughness: 0.6, metalness: 0.3 }));
       geoms.push(porta.geometry); porta.rotation.y = -Math.PI / 2; porta.position.set(paredeX - 0.01, 2.1 + deckY * 0.3, z); scene.add(porta);
-      caixa(0.35, 0.5, 0.3, M({ color: 0x111111, roughness: 0.9 }), paredeX - 0.18, deckY - 0.1, z - 1.4);
-      caixa(0.35, 0.5, 0.3, M({ color: 0x111111, roughness: 0.9 }), paredeX - 0.18, deckY - 0.1, z + 1.4);
+      caixa(0.35, 0.5, 0.3, pretoBorr, paredeX - 0.18, deckY - 0.1, z - 1.4);
+      caixa(0.35, 0.5, 0.3, pretoBorr, paredeX - 0.18, deckY - 0.1, z + 1.4);
       caixa(0.08, 4.4, 0.18, amarelo, paredeX - 0.05, 2.2, z - 1.82, false);
       caixa(0.08, 4.4, 0.18, amarelo, paredeX - 0.05, 2.2, z + 1.82, false);
     });
     const listra = M({ map: texListra(), roughness: 0.6 });
-    for (let x = -6; x < C + 4; x += 8) {
-      caixa(0.6, 11, 0.6, M({ color: 0x252b34, roughness: 0.9 }), x, 5.5, -14.5);
-      caixa(0.66, 1.3, 0.66, listra, x, 0.65, -14.5);
-    }
+    const colMat = M({ color: claro ? 0xd5dae2 : 0x252b34, roughness: 0.9 });
+    for (let x = -6; x < C + 4; x += 8) { caixa(0.6, 11, 0.6, colMat, x, 5.5, -14.5); caixa(0.66, 1.3, 0.66, listra, x, 0.65, -14.5); }
     const luzMat = new T.MeshBasicMaterial({ color: 0xf4f8ff }); mats.push(luzMat);
     const luzes = [];
     for (let x = -8; x < C + 4; x += 6.5) [-7, 0, 7].forEach(z => luzes.push(caixa(4.2, 0.12, 0.42, luzMat, x, 10.2, z, false)));
-    // pallets vazios e uma empilhadeira simplificada perto da parede
     const madeira = M({ map: texMadeira(), roughness: 0.85 });
     for (let k = 0; k < 4; k++) caixa(1.2, 0.14, 1.0, madeira, C + 2.6, 0.07 + k * 0.15, -(L / 2 + 3.2));
+
     // ── veículo ──
-    const pintura = M({ color: 0x23272e, roughness: 0.32, metalness: 0.65 });
+    const pintura = M({ color: claro ? 0xf3f4f6 : 0x23272e, roughness: 0.32, metalness: claro ? 0.3 : 0.65 });
     const cromo = M({ color: 0xc4ccd6, roughness: 0.22, metalness: 1 });
     const pneu = M({ color: 0x121314, roughness: 0.92 });
     const aro = M({ color: 0x9ea7b2, roughness: 0.35, metalness: 0.9 });
@@ -16944,16 +17243,16 @@ function audRender() {
     const vidro = M({ color: 0x0b1a2a, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.9 });
     const farol = new T.MeshBasicMaterial({ color: 0xfff4d6 }); mats.push(farol);
     const lanterna = new T.MeshBasicMaterial({ color: 0xff2a2a }); mats.push(lanterna);
+    const placaOnu = perigosa ? M({ map: texPlacaONU(), roughness: 0.6 }) : null;
 
     const rr = leve ? 0.34 : 0.52;
     function roda(x, z, dupla) {
       const lado = Math.sign(z);
-      const zs = dupla ? [z, z - lado * 0.33] : [z];
-      zs.forEach(zz => { cilindro(rr, 0.3, pneu, x, rr, zz, 'z'); cilindro(rr * 0.58, 0.31, aro, x, rr, zz, 'z'); });
+      (dupla ? [z, z - lado * 0.33] : [z]).forEach(zz => { cilindro(rr, 0.3, pneu, x, rr, zz, 'z'); cilindro(rr * 0.58, 0.31, aro, x, rr, zz, 'z'); });
     }
+    let eixoFrente = 0, eixoTras = 0, eixoTipo = '';
     const meiaL = Math.max(L, 1.2) / 2;
     if (semi) {
-      // cavalo mecânico
       const cy = 1.15;
       caixa(5.4, 0.32, 0.95, chassi, 0.05, 0.82, 0);
       caixa(2.25, 2.35, 2.48, pintura, -1.45, cy + 1.18, 0);
@@ -16965,63 +17264,92 @@ function audRender() {
         caixa(0.06, 0.2, 0.42, farol, -2.64, 1.0, s * 0.85, false);
         cilindro(0.3, 1.0, cromo, -0.9, 0.78, s * 1.02, 'x');
         cilindro(0.07, 1.8, cromo, -0.25, cy + 1.9, s * 1.12);
-        roda(-1.95, s * (meiaL - 0.02 > 1.05 ? 1.05 : meiaL - 0.02), false);
+        roda(-1.95, s * Math.min(1.05, meiaL - 0.02), false);
         roda(0.7, s * 1.05, true); roda(2.05, s * 1.05, true);
       });
       caixa(0.06, 0.95, 1.35, cromo, -2.6, 1.55, 0, false);
       caixa(0.3, 0.42, 2.52, chassi, -2.62, 0.72, 0);
-      // carreta
-      caixa(C, 0.2, L, chassi, C / 2, deckY - 0.1, 0);
-      caixa(C * 0.96, 0.36, 0.55, chassi, C / 2, deckY - 0.38, 0);
+      if (placaOnu) plano(0.4, 0.3, placaOnu, -2.79, 0.72, 0, -Math.PI / 2);
+      const eixos = [C - 1.2, C - 2.55, C - 3.9];
+      if (C > 16) eixos.push(C * 0.5 + 0.7, C * 0.5 - 0.65);
+      if (conteiner) {
+        // porta-contêiner: chassi esqueleto
+        [-0.5, 0.5].forEach(z => caixa(C + 0.2, 0.32, 0.18, chassi, C / 2, 1.2, z));
+        for (let x = 0.3; x < C; x += 1.5) caixa(0.12, 0.12, L - 0.1, chassi, x, 1.3, 0);
+      } else {
+        caixa(C, 0.2, L, chassi, C / 2, deckY - 0.1, 0);
+        caixa(C * 0.96, 0.36, 0.55, chassi, C / 2, deckY - 0.38, 0);
+      }
       [-1, 1].forEach(s => {
-        caixa(C, 0.24, 0.05, M({ color: 0x2c333d, roughness: 0.5, metalness: 0.5 }), C / 2, deckY - 0.16, s * (L / 2 + 0.02));
-        caixa(0.12, deckY - 0.45, 0.12, cromo, 3.4, (deckY - 0.45) / 2 + 0.05, s * 0.85);
-        caixa(0.04, 0.16, 0.26, lanterna, C + 0.02, deckY - 0.28, s * (L / 2 - 0.25), false);
-        const eixos = [C - 1.2, C - 2.55, C - 3.9];
-        if (C > 16) eixos.push(C * 0.5 + 0.7, C * 0.5 - 0.65);
-        eixos.forEach(x => roda(x, s * (L / 2 - 0.12), true));
+        if (!conteiner) caixa(C, 0.24, 0.05, M({ color: 0x2c333d, roughness: 0.5, metalness: 0.5 }), C / 2, deckY - 0.16, s * (L / 2 + 0.02));
+        caixa(0.12, Math.max(0.3, deckY - 0.45), 0.12, cromo, 3.4, Math.max(0.3, deckY - 0.45) / 2 + 0.05, s * 0.85);
+        caixa(0.04, 0.16, 0.26, lanterna, C + 0.12, conteiner ? 1.1 : deckY - 0.28, s * (L / 2 - 0.25), false);
+        eixos.slice(0, 3).forEach(x => roda(x, s * (L / 2 - 0.12), true));
+        eixos.slice(3).forEach(x => roda(x, s * (L / 2 - 0.12), true));
       });
-      caixa(0.1, 0.14, L * 0.9, M({ color: 0xc81e1e, roughness: 0.5 }), C - 0.08, 0.58, 0);
+      caixa(0.1, 0.14, L * 0.9, M({ color: 0xc81e1e, roughness: 0.5 }), C - 0.08 + (conteiner ? 0.15 : 0), 0.58, 0);
+      if (placaOnu) plano(0.4, 0.3, placaOnu, C + 0.03, 0.85, 0.6, Math.PI / 2);
+      eixoFrente = 1.35; eixoTras = C - 2.55; eixoTipo = 'semi';
     } else {
-      // caminhão (cabine + baú no mesmo chassi)
       const s = Math.max(0.6, Math.min(1.05, L / 2.45));
       const ch = 2.0 * s, cw = Math.min(L + 0.06, 2.45), cl = 1.9 * s, cy = leve ? 0.55 : 0.95;
       caixa(C + cl + 0.6, 0.28, 0.9 * s, chassi, (C - cl - 0.6) / 2, rr + 0.2, 0);
       caixa(cl, ch, cw, pintura, -cl / 2 - 0.12, cy + ch / 2, 0);
       caixa(0.05, ch * 0.42, cw * 0.9, vidro, -cl - 0.13, cy + ch * 0.68, 0, false);
+      const xt = vid === 'truck' ? [C * 0.66, C * 0.66 + 1.3] : [C * 0.7];
       [-1, 1].forEach(z => {
         caixa(cl * 0.45, ch * 0.3, 0.03, vidro, -cl * 0.62, cy + ch * 0.7, z * (cw / 2 + 0.005), false);
         caixa(0.06, 0.16, 0.32, farol, -cl - 0.15, cy + 0.25, z * cw * 0.33, false);
         caixa(0.04, 0.14, 0.2, lanterna, C + 0.02, deckY - 0.2, z * (L / 2 - 0.2), false);
         roda(-cl * 0.55, z * (cw / 2 - 0.14), false);
-        roda(C * 0.7, z * (L / 2 - 0.12), !leve);
-        if (vid === 'truck') roda(C * 0.7 + 1.3, z * (L / 2 - 0.12), true);
+        xt.forEach(x => roda(x, z * (L / 2 - 0.12), !leve));
       });
       caixa(C, 0.16, L, chassi, C / 2, deckY - 0.08, 0);
+      if (placaOnu) { plano(0.4, 0.3, placaOnu, -cl - 0.16, cy + 0.12, 0, -Math.PI / 2); plano(0.4, 0.3, placaOnu, C + 0.03, deckY - 0.35, 0, Math.PI / 2); }
+      eixoFrente = -cl * 0.55; eixoTras = xt.reduce((s2, x) => s2 + x, 0) / xt.length; eixoTipo = vid === 'truck' ? 'truck' : leve ? 'leve' : 'toco';
     }
-    // assoalho de madeira
     const tMad = texMadeira().clone(); tMad.needsUpdate = true; tMad.repeat.set(Math.max(1, C / 3), 1);
     const assoalho = new T.Mesh(new T.PlaneGeometry(C, L), M({ map: tMad, roughness: 0.8 }));
     geoms.push(assoalho.geometry); assoalho.rotation.x = -Math.PI / 2; assoalho.position.set(C / 2, deckY + 0.002, 0); assoalho.receiveShadow = true; scene.add(assoalho);
-    // baú transparente
-    const alu = M({ color: 0xd5dce4, roughness: 0.3, metalness: 0.85 });
-    if (!aberto) {
-      const vidroBau = new T.MeshStandardMaterial({ color: 0xeaf2ff, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.11, side: T.DoubleSide, depthWrite: false });
-      const frente = new T.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.4, transparent: true, opacity: 0.32, side: T.DoubleSide, depthWrite: false });
-      mats.push(vidroBau, frente);
-      const plano = (w, h, mat, x, y, z, ry, rx) => { const p = new T.Mesh(new T.PlaneGeometry(w, h), mat); geoms.push(p.geometry); p.position.set(x, y, z); if (ry) p.rotation.y = ry; if (rx) p.rotation.x = rx; p.renderOrder = 2; scene.add(p); return p; };
+
+    // ── carroceria (paredes controladas pelo raio-X) ──
+    const paredes = []; // {mat, base}
+    const corpoMats = [assoalho.material]; // recebem o plano de corte
+    const parMat = (o, base) => { const m = new T.MeshStandardMaterial(Object.assign({ transparent: true, opacity: base, side: T.DoubleSide, depthWrite: false }, o)); mats.push(m); paredes.push({ m, base }); corpoMats.push(m); return m; };
+    const alu = M({ color: conteiner ? 0x1d4f91 : 0xd5dce4, roughness: 0.3, metalness: conteiner ? 0.4 : 0.85 }); corpoMats.push(alu);
+    if (conteiner) {
+      const ctex = texConteiner('#1d4f91').clone(); ctex.needsUpdate = true; ctex.repeat.set(Math.max(1, C * 1.6), 1);
+      const lat = parMat({ map: ctex, roughness: 0.5, metalness: 0.3 }, 0.28);
+      const teto = parMat({ color: 0x2a5ea3, roughness: 0.5 }, 0.16);
+      const frente = parMat({ map: ctex, roughness: 0.5 }, 0.4);
+      plano(C, A, lat, C / 2, deckY + A / 2, L / 2, 0);
+      plano(C, A, lat, C / 2, deckY + A / 2, -L / 2, 0);
+      plano(C, L, teto, C / 2, deckY + A, 0, 0, -Math.PI / 2);
+      plano(L, A, frente, 0, deckY + A / 2, 0, Math.PI / 2);
+      [-1, 1].forEach(sd => plano(L / 2, A, frente, C - L / 4, deckY + A / 2, sd * (L / 2 + 0.06), 0));
+      caixa(C, 0.14, L, chassi, C / 2, deckY - 0.07, 0);
+      const t = 0.12;
+      [[0, -1], [0, 1], [C, -1], [C, 1]].forEach(([x, sd]) => {
+        caixa(t, A + 0.2, t, alu, x, deckY + A / 2, sd * L / 2);
+        [deckY - 0.05, deckY + A + 0.05].forEach(y => caixa(0.18, 0.12, 0.18, M({ color: 0x9aa3ad, metalness: 0.6, roughness: 0.4 }), x, y, sd * L / 2));
+      });
+      [-1, 1].forEach(sd => { caixa(C, t, t, alu, C / 2, deckY + A + 0.04, sd * L / 2); caixa(C, t, t, alu, C / 2, deckY - 0.02, sd * L / 2); });
+      caixa(t, t, L, alu, 0, deckY + A + 0.04, 0); caixa(t, t, L, alu, C, deckY + A + 0.04, 0);
+      for (const zz of [-L / 4, L / 4]) caixa(0.04, A, 0.04, cromo, C + 0.05, deckY + A / 2, zz);
+    } else if (!aberto) {
+      const vidroBau = parMat({ color: 0xeaf2ff, roughness: 0.15, metalness: 0.1 }, claro ? 0.16 : 0.11);
+      const frente = parMat({ color: 0xf4f7fb, roughness: 0.4 }, claro ? 0.4 : 0.32);
       plano(C, A, vidroBau, C / 2, deckY + A / 2, L / 2, 0);
       plano(C, A, vidroBau, C / 2, deckY + A / 2, -L / 2, 0);
       plano(C, L, vidroBau, C / 2, deckY + A, 0, 0, -Math.PI / 2);
       plano(L, A, frente, 0, deckY + A / 2, 0, Math.PI / 2);
-      // portas traseiras abertas
       [-1, 1].forEach(sd => plano(L / 2, A, frente, C - L / 4, deckY + A / 2, sd * (L / 2 + 0.05), 0));
-      // estrutura de alumínio
       const t = 0.06;
       [[0, -1], [0, 1], [C, -1], [C, 1]].forEach(([x, sd]) => caixa(t, A, t, alu, x, deckY + A / 2, sd * L / 2));
       for (let x = 1.25; x < C - 0.5; x += 1.25) [-1, 1].forEach(sd => caixa(0.025, A, 0.025, alu, x, deckY + A / 2, sd * L / 2, false));
       [-1, 1].forEach(sd => { caixa(C, t, t, alu, C / 2, deckY + A, sd * L / 2); caixa(C, 0.1, t, alu, C / 2, deckY + 0.05, sd * L / 2); });
       caixa(t, t, L, alu, 0, deckY + A, 0); caixa(t, t, L, alu, C, deckY + A, 0);
+      if (perigosa) [-1, 1].forEach(sd => { const pl = plano(0.5, 0.5, M({ map: texCaixa(0, 'side', false, true), roughness: .6 }), C - 1.2, deckY + A * 0.55, sd * (L / 2 + 0.02), sd < 0 ? Math.PI : 0); pl.rotation.z = 0; });
     } else {
       const borda = vid === 'gb' ? 0.5 : 0.12;
       [-1, 1].forEach(sd => caixa(C, borda, 0.05, alu, C / 2, deckY + borda / 2, sd * L / 2));
@@ -17031,36 +17359,41 @@ function audRender() {
     // ── caixas ──
     const folga = 0.008;
     const bordaMat = new T.LineBasicMaterial({ color: 0x5b3b1c, transparent: true, opacity: 0.55 }); mats.push(bordaMat);
+    const palletMat = M({ map: texMadeira(), roughness: 0.85 });
+    const caixaMats = [bordaMat, palletMat];
     const lista = placed.map((p, i) => {
       const w = p.c / 100, h = p.a / 100, d = p.l / 100;
       const grupo = new T.Group();
       const v = (p.idx * 7 + 3) % KRAFT.length;
       const pallet = p.peso >= 150 && h >= 0.45;
       const hp = pallet ? 0.13 : 0;
-      const mt = (face, filme) => { const m = new T.MeshStandardMaterial({ map: texCaixa(v, face, filme), roughness: filme ? 0.45 : 0.88, metalness: 0 }); mats.push(m); return m; };
-      const lado = mt('side', pallet), topo = mt('top', pallet);
+      const mt = (face) => { const m = new T.MeshStandardMaterial({ map: texCaixa(v, face, pallet, perigosa), roughness: pallet ? 0.45 : 0.88 }); mats.push(m); caixaMats.push(m); return m; };
+      const lado = mt('side'), topo = mt('top');
+      const cor = new T.Color(corEntrega(p.grupo || 0));
+      const mc = new T.MeshStandardMaterial({ color: cor, roughness: 0.55, metalness: 0.05, emissive: cor.clone().multiplyScalar(0.12) }); mats.push(mc); caixaMats.push(mc);
+      const mcTopo = new T.MeshStandardMaterial({ color: cor.clone().lerp(new T.Color(0xffffff), 0.25), roughness: 0.55 }); mats.push(mcTopo); caixaMats.push(mcTopo);
       const g = new T.BoxGeometry(w - folga, h - hp - folga, d - folga); geoms.push(g);
-      const corpo = new T.Mesh(g, [lado, lado, topo, lado, lado, lado]);
+      const matsPapelao = [lado, lado, topo, lado, lado, lado];
+      const matsEntrega = [mc, mc, mcTopo, mc, mc, mc];
+      const corpo = new T.Mesh(g, matsPapelao);
       corpo.position.y = hp / 2; corpo.castShadow = corpo.receiveShadow = true;
       const eg = new T.EdgesGeometry(g); geoms.push(eg);
       corpo.add(new T.LineSegments(eg, bordaMat));
       grupo.add(corpo);
       if (pallet) {
         const pg = new T.BoxGeometry(w - folga, 0.03, d - folga); geoms.push(pg);
-        const tb = new T.Mesh(pg, madeira); tb.position.y = -h / 2 + hp - 0.015; tb.castShadow = true; grupo.add(tb);
+        const tb = new T.Mesh(pg, palletMat); tb.position.y = -h / 2 + hp - 0.015; tb.castShadow = true; grupo.add(tb);
         [-1, 0, 1].forEach(k => {
           const bg = new T.BoxGeometry(w - folga, hp - 0.03, 0.1); geoms.push(bg);
-          const b = new T.Mesh(bg, madeira); b.position.set(0, -h / 2 + (hp - 0.03) / 2, k * (d / 2 - 0.07)); b.castShadow = true; grupo.add(b);
+          const b = new T.Mesh(bg, palletMat); b.position.set(0, -h / 2 + (hp - 0.03) / 2, k * (d / 2 - 0.07)); b.castShadow = true; grupo.add(b);
         });
       }
-      corpo.userData.p = p; corpo.userData.n = i + 1;
+      corpo.userData.p = p;
       const alvo = new T.Vector3((p.x + p.c / 2) / 100, deckY + (p.baseH + p.a / 2) / 100, -L / 2 + (p.y + p.l / 2) / 100);
       scene.add(grupo);
-      return { p, grupo, corpo, alvo, w, h, d, chao: null };
+      return { p, grupo, corpo, alvo, w, h, d, chao: null, matsPapelao, matsEntrega };
     });
-    // ordem de carregamento: do fundo do baú (frente) para a porta, de baixo para cima
     lista.sort((a, b) => (a.p.x - b.p.x) || (a.p.baseH - b.p.baseH) || (a.p.y - b.p.y));
-    // pilha no chão ao lado do veículo
     {
       let x = -2, z = L / 2 + 1.9, prof = 0;
       const limite = Math.max(C, 6) + 2;
@@ -17070,20 +17403,142 @@ function audRender() {
         x += b.w + 0.3; prof = Math.max(prof, b.d);
       });
     }
+    let modoCor = grupos.length > 1 ? 'entrega' : 'papelao';
+    function aplicarCores() { lista.forEach(b => { b.corpo.material = modoCor === 'entrega' ? b.matsEntrega : b.matsPapelao; }); }
+    aplicarCores();
+
+    // ── espaço livre (mapa de alturas em células de ~50 cm) ──
+    const livreGrupo = new T.Group(); livreGrupo.visible = false; scene.add(livreGrupo);
+    const livreMat = new T.MeshStandardMaterial({ color: 0x34d399, transparent: true, opacity: 0.22, emissive: 0x0b5d40, roughness: 0.4, depthWrite: false }); mats.push(livreMat); caixaMats.push(livreMat);
+    const livreBorda = new T.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.5 }); mats.push(livreBorda); caixaMats.push(livreBorda);
+    {
+      const nx = Math.max(1, Math.round(bau.c / 50)), ny = Math.max(1, Math.round(bau.l / 49));
+      const cw = bau.c / nx, cd = bau.l / ny;
+      for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) {
+        const x0 = ix * cw, y0 = iy * cd;
+        let topo = 0;
+        placed.forEach(p => { if (p.x < x0 + cw - 1 && p.x + p.c > x0 + 1 && p.y < y0 + cd - 1 && p.y + p.l > y0 + 1) topo = Math.max(topo, p.baseH + p.a); });
+        const livre = bau.a - topo;
+        if (livre < 20) continue;
+        const g = new T.BoxGeometry(cw / 100 - 0.03, livre / 100 - 0.03, cd / 100 - 0.03); geoms.push(g);
+        const m = new T.Mesh(g, livreMat); m.position.set((x0 + cw / 2) / 100, deckY + (topo + livre / 2) / 100, -L / 2 + (y0 + cd / 2) / 100);
+        m.renderOrder = 3; livreGrupo.add(m);
+        const eg = new T.EdgesGeometry(g); geoms.push(eg); m.add(new T.LineSegments(eg, livreBorda));
+      }
+    }
+    const volLivre = (bau.c * bau.l * bau.a - placed.reduce((s, p) => s + p.c * p.l * p.a, 0)) / 1e6;
+
+    // ── centro de gravidade e peso por eixo (estimativa, só a carga) ──
+    const pesoCarga = placed.reduce((s, p) => s + (p.peso || 0), 0);
+    let cg = null, eixo = null;
+    if (pesoCarga > 0) {
+      const sx = placed.reduce((s, p) => s + (p.peso || 0) * (p.x + p.c / 2), 0) / pesoCarga / 100;
+      const sy = placed.reduce((s, p) => s + (p.peso || 0) * (p.y + p.l / 2), 0) / pesoCarga / 100;
+      const sz = placed.reduce((s, p) => s + (p.peso || 0) * (p.baseH + p.a / 2), 0) / pesoCarga / 100;
+      cg = { x: sx, y: sy, z: sz };
+      const vao = eixoTras - eixoFrente;
+      let tras = vao > 0.1 ? pesoCarga * (sx - eixoFrente) / vao : pesoCarga;
+      tras = Math.max(0, Math.min(pesoCarga, tras));
+      const frente = pesoCarga - tras;
+      // folga aproximada pra carga em cada ponto (limite legal − tara típica)
+      const lim = eixoTipo === 'semi' ? { f: 12000, t: 18500, nf: 'Pino-rei (vai pro cavalo)', nt: 'Eixos da ' + (conteiner ? 'porta-contêiner' : 'carreta') }
+        : eixoTipo === 'truck' ? { f: 2500, t: 13000, nf: 'Eixo dianteiro', nt: 'Eixos traseiros (tandem)' }
+        : eixoTipo === 'toco' ? { f: 2500, t: 7500, nf: 'Eixo dianteiro', nt: 'Eixo traseiro' }
+        : { f: 0, t: 0, nf: 'Eixo dianteiro', nt: 'Eixo traseiro' };
+      const lado = (sy - L / 2) / L;
+      eixo = { frente, tras, lim, lado, pctX: sx / C };
+      const esfera = new T.Mesh(new T.SphereGeometry(0.16, 24, 16), new T.MeshBasicMaterial({ color: 0xef4444 }));
+      geoms.push(esfera.geometry); mats.push(esfera.material);
+      esfera.position.set(sx, deckY + sz, -L / 2 + sy);
+      const linhaG = new T.BufferGeometry().setFromPoints([new T.Vector3(sx, 0.02, -L / 2 + sy), new T.Vector3(sx, deckY + sz, -L / 2 + sy)]); geoms.push(linhaG);
+      const linhaM = new T.LineDashedMaterial({ color: 0xef4444, dashSize: 0.12, gapSize: 0.08 }); mats.push(linhaM);
+      const linha = new T.Line(linhaG, linhaM); linha.computeLineDistances();
+      const anel = new T.Mesh(new T.RingGeometry(0.25, 0.32, 32), new T.MeshBasicMaterial({ color: 0xef4444, side: T.DoubleSide })); geoms.push(anel.geometry); mats.push(anel.material);
+      anel.rotation.x = -Math.PI / 2; anel.position.set(sx, 0.02, -L / 2 + sy);
+      cg.obj = new T.Group(); cg.obj.add(esfera, linha, anel); cg.obj.visible = false; scene.add(cg.obj);
+    }
+
+    // ── corte do raio-X ──
+    const planoCorte = new T.Plane(new T.Vector3(-1, 0, 0), C);
+    let corteEixo = 'off', cortePos = 100, opacidadeCarroceria = 35;
+    function aplicarCorte() {
+      if (corteEixo === 'off') { caixaMats.concat(corpoMats).forEach(m => { m.clippingPlanes = null; m.needsUpdate = true; }); return; }
+      const f = cortePos / 100;
+      if (corteEixo === 'x') { planoCorte.normal.set(-1, 0, 0); planoCorte.constant = C * f; }
+      if (corteEixo === 'z') { planoCorte.normal.set(0, 0, -1); planoCorte.constant = -L / 2 + L * f; }
+      if (corteEixo === 'y') { planoCorte.normal.set(0, -1, 0); planoCorte.constant = deckY + A * f; }
+      caixaMats.concat(corpoMats).forEach(m => { if (!m.clippingPlanes) { m.clippingPlanes = [planoCorte]; m.needsUpdate = true; } });
+    }
+    function aplicarOpacidade() {
+      paredes.forEach(({ m, base }) => { m.opacity = Math.min(0.95, base * opacidadeCarroceria / 35); m.visible = opacidadeCarroceria > 0; });
+    }
 
     // ── HUD ──
-    const hud = document.createElement('div');
-    const dimTxt = (bau.c / 100).toFixed(2).replace('.', ',') + ' × ' + (bau.l / 100).toFixed(2).replace('.', ',') + ' × ' + (bau.a / 100).toFixed(2).replace('.', ',') + ' m';
-    hud.innerHTML =
-      '<div class="v3d-glass v3d-title"><b>🚛 ' + (VG().length > 1 ? 'Viagem ' + viagem.n + ' · ' : '') + vnome + '</b><br><small>Baú ' + dimTxt + ' · arraste para girar · role/pinça para zoom</small></div>' +
-      '<div class="v3d-glass v3d-cams"><button data-cam="tres4" class="on">3/4</button><button data-cam="tras">Traseira</button><button data-cam="lado">Lateral</button><button data-cam="cima">Cima</button></div>' +
-      '<div class="v3d-glass v3d-stats"><div><span>Peso</span><b data-s="peso">0 kg</b></div><div><span>Volumes</span><b data-s="vol">0/' + lista.length + '</b></div><div><span>Ocupação</span><b data-s="ocup">0%</b></div><div><span>' + (fora ? 'Próx. viagem' : 'Comprimento') + '</span><b data-s="extra">' + (fora ? fora + ' vol' : '0 cm') + '</b></div></div>' +
-      '<div class="v3d-glass v3d-ctrl"><button data-a="play">▶ Carregar</button><button data-a="pular" title="Mostrar carregado">⏭</button><span class="sep"></span><button data-v="1" class="on">1x</button><button data-v="2">2x</button><button data-v="4">4x</button><span class="sep"></span><button data-a="girar" title="Girar câmera">🎥</button><button data-a="stats" class="v3d-only-mob" title="Números">📊</button><button data-a="tela" title="Tela cheia">⛶</button></div>' +
-      '<div class="v3d-prog"><i></i></div><div class="v3d-glass v3d-tip"></div><div class="v3d-glass v3d-toast"></div>';
-    while (hud.firstChild) stage.appendChild(hud.firstChild);
+    const dimTxt = [bau.c, bau.l, bau.a].map(x => (x / 100).toFixed(2).replace('.', ',')).join(' × ') + ' m';
+    const curtos = { fiorino: 'Fiorino', van: 'Van', vuc: 'VUC', caminhao34: '3/4', toco: 'Toco', truck: 'Truck', carreta: 'Carreta', gb: 'Grade baixa', bitrem: 'Bitrem', rodotrem: 'Rodotrem', prancha: 'Prancha', cont20: "Cont. 20'", cont40: "Cont. 40'", cont40hc: "Cont. 40' HC" };
+    const veicBtns = VEICS.filter(v => BAU[v.id]).map(v => `<button class="v3b${v.id === vid ? ' on' : ''}" data-veic="${v.id}" title="${v.n} · interno ${[BAU[v.id].c, BAU[v.id].l, BAU[v.id].a].map(x => (x / 100).toFixed(2).replace('.', ',')).join(' × ')} m · ${fmt(v.maxKg)} kg">${curtos[v.id] || v.n}</button>`).join('');
+    const nViag = VG().length;
+    const res = viagem.res;
+    const flags = gi => confGrupoFlags[gi] || {};
+    const entregaDe = gi => flags(gi).entrega || gi + 1;
+    const entregasHtml = grupos.map(gi => {
+      const doGrupo = placed.filter(p => (p.grupo || 0) === gi);
+      const kg = doGrupo.reduce((s, p) => s + (p.peso || 0), 0);
+      const opts = Array.from({ length: Math.max(nGruposTot, entregaDe(gi)) }, (_, k) => `<option value="${k + 1}"${k + 1 === entregaDe(gi) ? ' selected' : ''}>${k + 1}ª entrega</option>`).join('');
+      return `<div class="v3d-ent"><div class="v3d-ent-top"><i style="background:${corEntrega(gi)}"></i><b title="${esc(nomeGrupo(gi))}">${esc(nomeGrupo(gi))}</b><select data-grp="${gi}" data-campo="entrega">${opts}</select></div>
+        <small>${doGrupo.length} vol · ${fmt(kg)} kg</small>
+        <label><input type="checkbox" data-grp="${gi}" data-campo="naoEmp"${flags(gi).naoEmp ? ' checked' : ''}>🚫 Não empilhar</label><label><input type="checkbox" data-grp="${gi}" data-campo="fragil"${flags(gi).fragil ? ' checked' : ''}>🥚 Frágil (por cima)</label></div>`;
+    }).join('');
+    const probs = res.problemas || [];
+    const naoAloc = res.unplaced || [];
+    const porPeso = naoAloc.filter(p => p.status === 'peso').length;
+    const eixoHtml = !eixo ? '<div style="color:#8c99aa">Sem peso informado na carga.</div>' : (() => {
+      const linha = (nome, kg, lim) => {
+        const pct = pesoCarga ? kg / pesoCarga * 100 : 0;
+        const cls = lim && kg > lim ? 'v3d-bad' : lim && kg > lim * 0.9 ? 'v3d-warn' : 'v3d-ok';
+        const cor = cls === 'v3d-bad' ? '#ef4444' : cls === 'v3d-warn' ? '#f59e0b' : '#10b981';
+        return `<div class="v3d-kv"><span>${nome}</span><b class="${cls}">${fmt(kg)} kg · ${fmt(pct)}%</b></div><div class="v3d-axle"><i style="width:${Math.min(100, lim ? kg / lim * 100 : pct)}%;background:${cor}"></i></div>`;
+      };
+      const ladoTxt = Math.abs(eixo.lado) <= 0.08 ? '<b class="v3d-ok">centralizada</b>' : `<b class="v3d-warn">puxando p/ ${eixo.lado > 0 ? 'o lado do motorista' : 'o lado do passageiro'} (${fmt(Math.abs(eixo.lado) * 100)}%)</b>`;
+      return linha(eixo.lim.nf, eixo.frente, eixo.lim.f) + linha(eixo.lim.nt, eixo.tras, eixo.lim.t) +
+        `<div class="v3d-kv"><span>Centro de gravidade</span><b>${fmt(cg.x, 2)} m da frente · ${fmt(eixo.pctX * 100)}%</b></div>
+         <div class="v3d-kv"><span>Altura do CG</span><b>${fmt(cg.z, 2)} m do assoalho</b></div>
+         <div class="v3d-kv"><span>Lateral</span>${ladoTxt}</div>
+         <div style="font-size:10.5px;color:#8c99aa;margin-top:4px;">Estimativa só com o peso da carga; ${eixo.lim.f ? 'limite = lei da balança menos uma tara típica.' : 'veículo leve: confira o manual.'}</div>`;
+    })();
+    stage.insertAdjacentHTML('beforeend',
+      `<div class="v3d-glass v3d-veics">${veicBtns}</div>
+      <div class="v3d-glass v3d-title"><b>${conteiner ? '📦' : '🚛'} ${nViag > 1 ? 'Viagem ' + viagem.n + ' de ' + nViag + ' · ' : ''}${vnome}${perigosa ? ' · ⚠️ perigosa' : ''}</b><br><small>Interno ${dimTxt} · ${fmt(pesoMax)} kg · arraste p/ girar</small></div>
+      <div class="v3d-glass v3d-cams"><button class="v3b on" data-cam="tres4">3/4</button><button class="v3b" data-cam="tras">Traseira</button><button class="v3b" data-cam="lado">Lateral</button><button class="v3b" data-cam="cima">Cima</button></div>
+      <div class="v3d-glass v3d-stats"><div><span>Peso</span><b data-s="peso">0 kg</b></div><div><span>Volumes</span><b data-s="vol">0/${lista.length}</b></div><div><span>Ocupação</span><b data-s="ocup">0%</b></div><div><span>${fora ? 'Próx. viagem' : 'Comprimento'}</span><b data-s="extra">${fora ? fora + ' vol' : '0 cm'}</b></div>
+        ${eixo ? `<div class="v3d-eixo">⚖️ ${eixo.lim.nf.split(' (')[0]} ${fmt(eixo.frente / pesoCarga * 100)}% · ${eixo.lim.nt.replace('Eixos da ', '').replace('Eixos ', '').replace('Eixo ', '')} ${fmt(eixo.tras / pesoCarga * 100)}% ${(eixo.lim.f && eixo.frente > eixo.lim.f) || (eixo.lim.t && eixo.tras > eixo.lim.t) ? '<span class="v3d-bad">⚠️</span>' : '<span class="v3d-ok">✓</span>'}</div>` : ''}</div>
+      <div class="v3d-glass v3d-side">
+        <h5>🤖 Carga automática</h5>
+        <div class="v3d-kv"><span>Estratégia vencedora</span><b>${res.estrategia || '—'}</b></div>
+        <div class="v3d-kv"><span>Combinações testadas</span><b>${res.combinacoes || 1}</b></div>
+        <div class="v3d-kv"><span>Tempo de cálculo</span><b>${res.tempoMs != null ? res.tempoMs + ' ms' : '—'}</b></div>
+        <div class="v3d-kv"><span>Validador independente</span><b class="${probs.length ? 'v3d-bad' : 'v3d-ok'}">${probs.length ? '⚠️ ' + probs.length + ' problema(s)' : '✅ sem sobreposição'}</b></div>
+        <div class="v3d-kv"><span>Não alocadas</span><b class="${naoAloc.length ? 'v3d-warn' : 'v3d-ok'}">${naoAloc.length ? naoAloc.length + (porPeso ? ' (' + porPeso + ' por peso)' : '') + ' → próx. viagem' : 'nenhuma'}</b></div>
+        <h5>🎨 Entregas e restrições</h5>
+        <div class="v3d-seg" style="margin-bottom:8px;"><button class="v3b${modoCor === 'papelao' ? ' on' : ''}" data-cor="papelao">Papelão</button><button class="v3b${modoCor === 'entrega' ? ' on' : ''}" data-cor="entrega">Cor por entrega</button></div>
+        ${entregasHtml}
+        <div style="font-size:10.5px;color:#8c99aa;">A última entrega vai para o fundo do baú; a 1ª fica perto da porta.</div>
+        <h5>🩻 Raio-X</h5>
+        <div class="v3d-kv"><span>Carroceria</span><b data-s="opac">${opacidadeCarroceria}%</b></div>
+        <input type="range" min="0" max="100" value="${opacidadeCarroceria}" data-r="opac">
+        <div class="v3d-seg" style="margin-top:6px;"><button class="v3b on" data-corte="off">Sem corte</button><button class="v3b" data-corte="x">Compr.</button><button class="v3b" data-corte="z">Largura</button><button class="v3b" data-corte="y">Altura</button></div>
+        <input type="range" min="2" max="100" value="100" data-r="corte" disabled>
+        <h5>👁 Exibir</h5>
+        <label class="v3d-chk"><input type="checkbox" data-x="livre"> Espaço livre <small style="color:#8c99aa">(${fmt(volLivre, 2)} m³ livres)</small></label>
+        <label class="v3d-chk"><input type="checkbox" data-x="cg"${eixo ? '' : ' disabled'}> Centro de gravidade</label>
+        <h5>⚖️ Peso por eixo</h5>${eixoHtml}
+      </div>
+      <div class="v3d-glass v3d-ctrl"><button class="v3b" data-a="play">▶ Carregar</button><button class="v3b" data-a="pular" title="Mostrar carregado">⏭</button><span class="sep"></span><button class="v3b on" data-v="1">1x</button><button class="v3b" data-v="2">2x</button><button class="v3b" data-v="4">4x</button><span class="sep"></span><button class="v3b" data-a="girar" title="Girar câmera">🎥</button><button class="v3b" data-a="stats" title="Números">📊</button><button class="v3b" data-a="side" title="Painel: raio-X, entregas, eixos">☰ Painel</button><button class="v3b" data-a="tela" title="Tela cheia">⛶</button></div>
+      <div class="v3d-prog"><i></i></div><div class="v3d-glass v3d-tip"></div><div class="v3d-glass v3d-toast"></div>`);
     const $ = s => stage.querySelector(s);
     const elPeso = $('[data-s=peso]'), elVol = $('[data-s=vol]'), elOcup = $('[data-s=ocup]'), elExtra = $('[data-s=extra]'), elProg = $('.v3d-prog i'), tip = $('.v3d-tip'), toast = $('.v3d-toast');
     if (window.innerWidth > 640) { const b = $('[data-a=stats]'); if (b) b.remove(); }
+    const vb = $('.v3d-veics .on'); if (vb) setTimeout(() => vb.scrollIntoView({ block: 'nearest', inline: 'center' }), 50);
 
     // ── câmera ──
     const alvoCam = new T.Vector3(C / 2, deckY + A / 2, 0);
@@ -17124,33 +17579,68 @@ function audRender() {
         b.grupo.position.y += Math.sin(Math.PI * e) * (topo - Math.max(b.alvo.y, b.chao.y));
         b.grupo.rotation.y = Math.sin(Math.PI * e) * 0.35;
       });
-      elPeso.textContent = Math.round(peso).toLocaleString('pt-BR') + ' kg';
-      elPeso.style.color = pesoMax && peso > pesoMax ? '#f87171' : '#fff';
+      elPeso.textContent = fmt(peso) + ' kg';
+      elPeso.style.color = pesoMax && peso > pesoMax ? '#f87171' : '';
       elVol.textContent = chegou + '/' + n;
-      elOcup.textContent = (volBau ? (volume / volBau * 100) : 0).toFixed(1).replace('.', ',') + '%';
+      elOcup.textContent = fmt(volBau ? volume / volBau * 100 : 0, 1) + '%';
       if (!fora) elExtra.textContent = Math.round(comp) + ' cm';
       elProg.style.width = (n ? chegou / n * 100 : 0) + '%';
+      const pronto = chegou === n;
+      if (cg && cg.obj) cg.obj.userData.pronto = pronto;
       return chegou;
     }
     const btnPlay = $('[data-a=play]');
-    function aviso(txt) { toast.textContent = txt; toast.style.opacity = 1; clearTimeout(aviso._t); aviso._t = setTimeout(() => toast.style.opacity = 0, 2600); }
+    function aviso(txt) { toast.textContent = txt; toast.style.opacity = 1; clearTimeout(aviso._t); aviso._t = setTimeout(() => toast.style.opacity = 0, 2800); }
     function iniciar() { tAnim = 0; rodando = true; btnPlay.textContent = '⏸ Pausar'; }
+    function pular() { tAnim = total; rodando = false; posicionar(total); btnPlay.textContent = '↺ Repetir'; }
     posicionar(-1);
+    let mostrarLivre = false, mostrarCg = false;
+    function atualizarExtras() {
+      const pronto = tAnim >= total;
+      livreGrupo.visible = mostrarLivre && pronto;
+      if (cg && cg.obj) cg.obj.visible = mostrarCg && pronto;
+    }
 
     stage.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.dataset.cam) { controls.autoRotate = false; $('[data-a=girar]').classList.remove('on'); irPara(b.dataset.cam); }
+      if (b.dataset.veic) { if (b.dataset.veic !== vid) v3dTrocarVeiculo(b.dataset.veic); return; }
+      if (b.dataset.cam) { controls.autoRotate = false; const g = $('[data-a=girar]'); if (g) g.classList.remove('on'); irPara(b.dataset.cam); }
       if (b.dataset.v) { velocidade = +b.dataset.v; stage.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); }
+      if (b.dataset.cor) { modoCor = b.dataset.cor; stage.querySelectorAll('[data-cor]').forEach(x => x.classList.toggle('on', x === b)); aplicarCores(); }
+      if (b.dataset.corte) {
+        corteEixo = b.dataset.corte; stage.querySelectorAll('[data-corte]').forEach(x => x.classList.toggle('on', x === b));
+        const r = $('[data-r=corte]'); r.disabled = corteEixo === 'off'; if (corteEixo !== 'off' && cortePos === 100) { cortePos = 55; r.value = 55; }
+        caixaMats.concat(corpoMats).forEach(m => { m.clippingPlanes = null; }); aplicarCorte();
+        if (corteEixo !== 'off' && tAnim < total) pular();
+      }
       const a = b.dataset.a;
+      if (a === 'play' || a === 'pular') jaComecou = true;
       if (a === 'play') {
         if (rodando) { rodando = false; btnPlay.textContent = '▶ Continuar'; }
-        else if (tAnim < 0 || tAnim >= total) iniciar();
+        else if (tAnim < 0 || tAnim >= total) { iniciar(); atualizarExtras(); }
         else { rodando = true; btnPlay.textContent = '⏸ Pausar'; }
       }
-      if (a === 'pular') { tAnim = total; rodando = false; posicionar(total); btnPlay.textContent = '↺ Repetir'; }
+      if (a === 'pular') { pular(); atualizarExtras(); }
       if (a === 'girar') { controls.autoRotate = !controls.autoRotate; b.classList.toggle('on', controls.autoRotate); }
       if (a === 'stats') { stage.classList.toggle('v3d-show-stats'); b.classList.toggle('on'); }
+      if (a === 'side') { stage.classList.toggle('side-on'); b.classList.toggle('on'); }
       if (a === 'tela') { if (document.fullscreenElement) document.exitFullscreen(); else if (stage.requestFullscreen) stage.requestFullscreen(); }
+    });
+    stage.addEventListener('input', ev => {
+      const r = ev.target.dataset.r;
+      if (r === 'opac') { opacidadeCarroceria = +ev.target.value; $('[data-s=opac]').textContent = opacidadeCarroceria + '%'; aplicarOpacidade(); }
+      if (r === 'corte') { cortePos = +ev.target.value; aplicarCorte(); }
+    });
+    stage.addEventListener('change', ev => {
+      const t = ev.target;
+      if (t.dataset.x === 'livre') { mostrarLivre = t.checked; if (mostrarLivre && tAnim < total) pular(); atualizarExtras(); }
+      if (t.dataset.x === 'cg') { mostrarCg = t.checked; if (mostrarCg && tAnim < total) pular(); atualizarExtras(); }
+      if (t.dataset.grp != null) {
+        const gi = +t.dataset.grp, campo = t.dataset.campo;
+        const valor = campo === 'entrega' ? +t.value : t.checked;
+        window.__v3dPainelAberto = true;
+        v3dAlterarGrupo(gi, campo, valor);
+      }
     });
 
     // dica ao passar o mouse
@@ -17162,19 +17652,20 @@ function audRender() {
       const r = renderer.domElement.getBoundingClientRect();
       mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(mouse, camera);
-      const hit = ray.intersectObjects(corpos, false)[0];
+      const hit = ray.intersectObjects(corpos, false).find(h => corteEixo === 'off' || planoCorte.distanceToPoint(h.point) >= 0);
       if (!hit) { tip.style.display = 'none'; return; }
       const p = hit.object.userData.p;
-      tip.innerHTML = '<b>' + p.label + '</b> · ' + p.origComp + '×' + p.origLarg + '×' + p.origAlt + ' cm · ' + Math.round(p.peso || 0).toLocaleString('pt-BR') + ' kg · camada ' + (p.layer + 1);
+      tip.innerHTML = '<b>' + p.label + '</b> · ' + p.origComp + '×' + p.origLarg + '×' + p.origAlt + ' cm · ' + fmt(p.peso) + ' kg · camada ' + ((p.layer || 0) + 1) +
+        (nGruposTot > 1 ? '<br><span style="color:' + corEntrega(p.grupo || 0) + '">■</span> ' + esc(nomeGrupo(p.grupo || 0)) + ' · ' + entregaDe(p.grupo || 0) + 'ª entrega' : '') +
+        (p.naoEmp ? ' · 🚫 não empilhar' : '') + (p.fragil ? ' · 🥚 frágil' : '');
       tip.style.display = 'block';
-      let x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
+      let x = ev.clientX - r.left + 14; const y = ev.clientY - r.top + 14;
       if (x + tip.offsetWidth > r.width - 8) x = ev.clientX - r.left - tip.offsetWidth - 10;
       tip.style.left = x + 'px'; tip.style.top = y + 'px';
     });
     renderer.domElement.addEventListener('pointerleave', () => tip.style.display = 'none');
     controls.addEventListener('start', () => { tween = null; });
 
-    // tamanho
     function ajustar() {
       const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
       renderer.setSize(w, h, false); camera.aspect = w / h;
@@ -17182,19 +17673,22 @@ function audRender() {
     }
     const ro = new ResizeObserver(ajustar); ro.observe(stage); ajustar();
 
-    // laço
+    if (window.__v3dPainelAberto) { stage.classList.add('side-on'); const b = $('[data-a=side]'); if (b) b.classList.add('on'); window.__v3dPainelAberto = false; }
     let raf = 0, ultimo = performance.now(), jaComecou = false, visivelDesde = 0;
+    if (semAnim) { jaComecou = true; pular(); }
     function laco(agora) {
       if (!stage.isConnected) { destruir(); return; }
       raf = requestAnimationFrame(laco);
       const dt = Math.min(0.05, (agora - ultimo) / 1000); ultimo = agora;
-      if (!stage.offsetParent) { visivelDesde = 0; return; }
+      if (!stage.offsetParent && !document.fullscreenElement) { visivelDesde = 0; return; }
       if (!jaComecou) { if (!visivelDesde) visivelDesde = agora; if (agora - visivelDesde > 700) { jaComecou = true; if (n) iniciar(); } }
       if (rodando) {
         tAnim += dt * velocidade;
-        if (tAnim >= total) { tAnim = total; rodando = false; btnPlay.textContent = '↺ Repetir'; posicionar(total);
-          aviso(fora ? '✅ ' + n + ' volumes nesta viagem · ' + fora + ' vão para a próxima' : '✅ Carregamento completo · ' + n + ' volumes'); }
-        else posicionar(tAnim);
+        if (tAnim >= total) {
+          pular(); atualizarExtras();
+          const alerta = (eixo && ((eixo.lim.f && eixo.frente > eixo.lim.f) || (eixo.lim.t && eixo.tras > eixo.lim.t))) ? ' · ⚠️ confira o peso por eixo' : '';
+          aviso((fora ? '✅ ' + n + ' volumes nesta viagem · ' + fora + ' vão para a próxima' : '✅ Carregamento completo · ' + n + ' volumes') + alerta);
+        } else posicionar(tAnim);
       }
       if (tween) {
         tween.t = Math.min(1, tween.t + dt * 1.6); const e = ease(tween.t);
@@ -17202,7 +17696,6 @@ function audRender() {
         if (tween.t >= 1) tween = null;
       }
       controls.update();
-      // não deixa a câmera atravessar a parede da doca; esconde o teto quando olha de cima
       if (camera.position.x > paredeX - 0.4) camera.position.x = paredeX - 0.4;
       const acimaTeto = camera.position.y > 9.6;
       if (luzes[0].visible === acimaTeto) luzes.forEach(l => l.visible = !acimaTeto);
@@ -17221,23 +17714,110 @@ function audRender() {
 
   window.v3dLimpar = function () { Object.keys(cenas).forEach(k => { try { cenas[k].destruir(); } catch (e) {} delete cenas[k]; }); };
 
-  window.v3dMostrar = function (vi) {
+  window.v3dMostrar = function (vi, forcar) {
     const host = document.getElementById('v3d-' + vi);
     const viagem = VG()[vi];
     if (!host || !viagem) return;
-    // só uma cena viva por vez (economiza memória de vídeo no celular)
-    Object.keys(cenas).forEach(k => { if (+k !== vi) { cenas[k].destruir(); delete cenas[k]; } });
+    Object.keys(cenas).forEach(k => { if (+k !== vi || forcar) { cenas[k].destruir(); delete cenas[k]; } });
     if (cenas[vi] && host.querySelector('.v3d-stage')) return;
-    host.innerHTML = '<div class="v3d-stage"><div class="v3d-glass v3d-msg">⏳ Montando a vista 3D…</div></div>';
+    const semAnim = !!(window.__v3dSemAnim || forcar);
+    window.__v3dSemAnim = false;
+    host.innerHTML = '<div class="v3d-stage' + (document.documentElement.getAttribute('data-theme') === 'light' ? ' claro' : '') + '"><div class="v3d-glass v3d-msg">⏳ Montando a vista 3D…</div></div>';
     carregarLib().then(() => {
       if (!host.isConnected) return;
-      try { cenas[vi] = criarCena(host, viagem, vi); }
+      try { cenas[vi] = criarCena(host, viagem, vi, semAnim); }
       catch (e) { console.error('[v3d]', e); host.innerHTML = '<div class="v3d-stage"><div class="v3d-glass v3d-msg">Não foi possível montar o 3D neste aparelho.<br><small>Use as vistas 2D logo abaixo.</small></div></div>'; }
     }).catch(e => {
       console.error('[v3d]', e);
       host.innerHTML = '<div class="v3d-stage"><div class="v3d-glass v3d-msg">Sem internet para carregar o 3D.<br><small>Use as vistas 2D logo abaixo.</small></div></div>';
     });
   };
+
+  // acompanha a troca de tema claro/escuro do sistema
+  new MutationObserver(() => {
+    Object.keys(cenas).forEach(k => v3dMostrar(+k, true));
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+})();
+</script>
+<script>
+// ══════════════════════════════════════════════════════════════════
+// FLUXO POR SETOR — STATUS RÁPIDO (03/12/2026)
+// Botão "📌 STATUS ▾" no cartão: escolhe o novo STATUS sem abrir o
+// processo. Grava só a coluna STATUS na planilha (mesmo editarLinha do
+// "✏️ Editar"), confere no Supabase e recarrega o quadro — a planilha
+// recalcula sozinha o setor ("de quem é a vez").
+// ══════════════════════════════════════════════════════════════════
+(function () {
+  const css = document.createElement('style');
+  css.textContent = `
+  .v2-st-chip{align-self:flex-start;display:inline-flex;align-items:center;gap:5px;max-width:100%;background:var(--s2);border:1px dashed var(--border2);color:var(--text2);border-radius:999px;padding:3px 10px;font-size:10px;font-weight:700;cursor:pointer;font-family:inherit;margin:0;width:auto;}
+  .v2-st-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .v2-st-chip:hover{border-style:solid;color:var(--text);}
+  .v2-st-menu{position:fixed;z-index:99999;width:280px;max-height:min(420px,70vh);overflow-y:auto;background:var(--s1);border:1px solid var(--border2);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.28);padding:6px;font-size:12px;}
+  .v2-st-menu h6{margin:8px 8px 4px;font-size:9.5px;letter-spacing:1px;text-transform:uppercase;color:var(--text3);font-weight:800;}
+  .v2-st-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;border:0;border-radius:8px;padding:7px 9px;color:var(--text);font-size:12px;cursor:pointer;margin:0;font-family:inherit;}
+  .v2-st-menu button:hover{background:var(--s2);}
+  .v2-st-menu button.atual{font-weight:800;}
+  .v2-st-menu button i{width:8px;height:8px;border-radius:50%;flex:none;}
+  .v2-st-menu .topo{display:flex;justify-content:space-between;align-items:center;padding:4px 8px 6px;border-bottom:1px solid var(--border);margin-bottom:2px;}
+  .v2-st-menu .topo b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}`;
+  document.head.appendChild(css);
+
+  let menu = null;
+  function fechar() { if (menu) { menu.remove(); menu = null; } }
+  document.addEventListener('click', e => { if (menu && !menu.contains(e.target)) fechar(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+  window.addEventListener('scroll', fechar, true);
+
+  window.v2StatusRapido = function (i, botao) {
+    fechar();
+    const r = relRegistros[i];
+    if (!r || r._linha == null) return;
+    const atual = relNormStatus(r.status || '');
+    menu = document.createElement('div');
+    menu.className = 'v2-st-menu';
+    menu.innerHTML = `<div class="topo"><b>${escH(r.cliente || '')} · ${escH(r.referencia || '')}</b></div>` +
+      REL_KANBAN_ORDEM.filter(s => (REL_STATUS_POR_SETOR[s] || []).length).map(setor => {
+        const info = REL_STATUS_PROCESSO_INFO[setor];
+        return `<h6>${info.icone} ${info.rotulo}</h6>` + relStatusOpcoesParaSetor(setor).map(op =>
+          `<button type="button" class="${relNormStatus(op) === atual ? 'atual' : ''}" data-st="${escH(op)}"><i style="background:${info.cor}"></i>${escH(op)}${relNormStatus(op) === atual ? ' ✓' : ''}</button>`).join('');
+      }).join('');
+    document.body.appendChild(menu);
+    const rc = botao.getBoundingClientRect();
+    const h = menu.offsetHeight, w = menu.offsetWidth;
+    let top = rc.bottom + 6; if (top + h > innerHeight - 8) top = Math.max(8, rc.top - h - 6);
+    menu.style.top = top + 'px';
+    menu.style.left = Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px';
+    menu.addEventListener('click', e => {
+      const b = e.target.closest('button[data-st]'); if (!b) return;
+      e.stopPropagation(); fechar();
+      if (relNormStatus(b.dataset.st) === atual) return;
+      v2GravarStatusRapido(r, b.dataset.st, botao);
+    });
+  };
+
+  async function v2GravarStatusRapido(r, valor, botao) {
+    const cfg = relConfigEscrita();
+    if (!cfg.url || !cfg.token) { toastMsg('⚠️ Configure a "⚙️ Conexão de Escrita" antes de mudar o status.'); return; }
+    const anterior = r.status || '';
+    const span = botao && botao.querySelector('span');
+    if (span) span.textContent = '⏳ ' + valor;
+    if (botao) botao.disabled = true;
+    try {
+      const d = await relChamarGasViaFormulario(cfg.url, { token: cfg.token, acao: 'editarLinha', linha: r._linha, campos: { status: valor } });
+      if (!d || d.erro) throw new Error((d && d.erro) || 'a planilha não confirmou');
+      toastMsg('⏳ Conferindo na planilha…');
+      const ok = await relEsperarCampoGravado(r._linha, 'STATUS', [valor], 8, 1500);
+      if (!ok) { toastMsg('⚠️ A planilha ainda não mostrou o novo STATUS. Confira em alguns segundos antes de tentar de novo.'); }
+      else toastMsg('✅ Status de ' + (r.referencia || r.cliente || 'processo') + ' → ' + valor);
+      r.status = valor;
+      if (typeof relBuscar === 'function' && typeof relClienteAtual !== 'undefined' && relClienteAtual) relBuscar();
+      else if (typeof relRenderKanban === 'function') relRenderKanban();
+    } catch (e) {
+      if (span) span.textContent = anterior || 'Definir status';
+      toastMsg('⚠️ Não consegui mudar o status: ' + e.message + ' — nada foi alterado.');
+    } finally { if (botao) botao.disabled = false; }
+  }
 })();
 </script>
 </body>
