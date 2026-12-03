@@ -942,6 +942,31 @@ tr:hover td{background:var(--s3);}
 }
 body.has-dock{padding-bottom:120px;}
 @media (max-width:640px){ body.has-dock{padding-bottom:210px;} }
+/* Dock reorganizado (03/12/2026): 2 linhas — totais em cima, ações agrupadas embaixo; nada é cortado */
+.dock{flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;}
+.dock-top{display:flex;align-items:center;gap:14px;min-width:0;}
+.dock-top .dock-stats{flex:1;}
+.d-limpar{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--dock-line);background:transparent;color:var(--dock-tx2);font:700 12px var(--font-sans);cursor:pointer;white-space:nowrap;width:auto;margin:0;}
+.d-limpar:hover{color:var(--dock-tx);background:rgba(255,255,255,.08);}
+.dock-act{flex-wrap:wrap;gap:6px 0;border-top:1px solid var(--dock-line);padding-top:10px;}
+.d-grp{display:flex;align-items:center;gap:5px;padding:0 9px;border-left:1px solid var(--dock-line);}
+.d-grp:first-child{padding-left:0;border-left:none;}
+.d-grp-t{font-size:9.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--dock-tx2);margin-right:2px;}
+.dock-act .d-btn{height:32px;padding:0 11px;}
+.dock-act .d-lbl{display:inline!important;}
+.dock-menu{right:14px;}
+body.has-dock{padding-bottom:150px;}
+.d-grp-t{display:none;}
+@media (min-width:1560px){ .dock{width:min(1240px,calc(100vw - var(--nav-w) - 48px));} .d-grp-t{display:inline;} }
+.dock-act .d-btn{padding:0 10px;font-size:12px;}
+@media (max-width:900px){ .d-grp-t{display:none;} .d-grp{padding:0 8px;} }
+@media (max-width:640px){
+  .dock-top{flex-wrap:wrap;gap:8px;} .dock-top .dock-stats{order:3;flex-basis:100%;}
+  .d-limpar span{display:none;} .d-limpar{margin-left:auto;}
+  .dock-act{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-left:0;width:100%;} .d-grp{display:contents;} .dock-act .d-btn{justify-content:center;}
+  .dock-act .d-btn{padding:0 9px;font-size:12px;}
+  body.has-dock{padding-bottom:250px;}
+}
 
 /* ── Modais v2 (resumo, edição em massa) ── */
 .v2-modal-box{width:100%;max-width:980px;padding:22px;max-height:88vh;overflow:auto;}
@@ -13292,18 +13317,28 @@ function v2MontarDock() {
   const d = document.createElement('div');
   d.id = 'v2-dock'; d.className = 'dock';
   d.innerHTML = `
-    <div class="dock-n"><b id="v2-dock-n">0</b>selecionado(s)</div>
-    <div class="dock-stats" id="v2-dock-stats"></div>
+    <div class="dock-top">
+      <div class="dock-n"><b id="v2-dock-n">0</b>selecionado(s)</div>
+      <div class="dock-stats" id="v2-dock-stats"></div>
+      <button class="d-limpar" onclick="relLimparSelecaoLote()" title="Desmarcar todos">✕ <span>Limpar seleção</span></button>
+    </div>
     <div class="dock-act">
-      <button class="d-btn" onclick="v2AbrirResumo()" title="Ver resumo detalhado da seleção">📋 <span class="d-lbl">Resumo</span></button>
-      <button class="d-btn" onclick="v2FichasLote()" title="Abrir as fichas dos selecionados, com uma aba de dados gerais">🗂 <span class="d-lbl">Fichas</span></button>
-      <button class="d-btn pri" onclick="v2AbrirMassa()" title="Alterar campos em todos os selecionados">✏️ <span class="d-lbl">Editar em massa</span></button>
-      <button class="d-btn" onclick="v2ToggleMenuCopiar(event)" title="Copiar as linhas selecionadas">⧉ <span class="d-lbl">Copiar</span></button>
-      <button class="d-btn" onclick="v2AbrirConformidadeCompleta()" title="Abrir a Conformidade completa com estes processos">📐 <span class="d-lbl">Conformidade</span></button>
-      <button class="d-btn" onclick="relAbrirLoteMotorista()" title="Vincular o mesmo motorista a todos">🚚 <span class="d-lbl">Motorista</span></button>
-      <button class="d-btn" onclick="v2ChecklistLote()" title="Criar um Checklist com todos os processos selecionados">✅ <span class="d-lbl">Checklist</span></button>
-      <button class="d-btn" onclick="v2ProgramacaoLote()" title="Criar a Programação com todos os processos selecionados">💬 <span class="d-lbl">Programação</span></button>
-      <button class="d-btn d-x" onclick="relLimparSelecaoLote()" title="Limpar seleção">✕</button>
+      <div class="d-grp" id="v2-dock-ver"><span class="d-grp-t">Ver</span>
+        <button class="d-btn" onclick="v2FichasLote()" title="Abrir as fichas dos selecionados, com uma aba de dados gerais">🗂 <span class="d-lbl">Fichas</span></button>
+        <button class="d-btn" onclick="v2AbrirResumo()" title="Ver resumo detalhado da seleção">📋 <span class="d-lbl">Resumo</span></button>
+      </div>
+      <div class="d-grp"><span class="d-grp-t">Gerar</span>
+        <button class="d-btn" onclick="v2ChecklistLote()" title="Criar um Checklist com todos os processos selecionados">✅ <span class="d-lbl">Checklist</span></button>
+        <button class="d-btn" onclick="v2ProgramacaoLote()" title="Criar a Programação com todos os processos selecionados">💬 <span class="d-lbl">Programação</span></button>
+        <button class="d-btn" onclick="v2AbrirConformidadeCompleta()" title="Abrir a Conformidade completa com estes processos">📐 <span class="d-lbl">Conformidade</span></button>
+      </div>
+      <div class="d-grp"><span class="d-grp-t">Alterar</span>
+        <button class="d-btn pri" onclick="v2AbrirMassa()" title="Alterar campos em todos os selecionados">✏️ <span class="d-lbl">Editar em massa</span></button>
+        <button class="d-btn" onclick="relAbrirLoteMotorista()" title="Vincular o mesmo motorista a todos">🚚 <span class="d-lbl">Motorista</span></button>
+      </div>
+      <div class="d-grp"><span class="d-grp-t">Exportar</span>
+        <button class="d-btn" onclick="v2ToggleMenuCopiar(event)" title="Copiar as linhas selecionadas">⧉ <span class="d-lbl">Copiar</span> ▾</button>
+      </div>
     </div>
     <div class="dock-menu" id="v2-dock-menu">
       <button onclick="v2Copiar('tsv')">📊 Tabela completa<small>Todas as colunas marcadas em “Colunas” — cola direto no Excel</small></button>
@@ -14469,13 +14504,13 @@ function v2DocsDoEditor() {
 const _v2RenderDockDocs = v2RenderDock;
 v2RenderDock = function () {
   _v2RenderDockDocs();
-  const act = document.querySelector('#v2-dock .dock-act'); if (!act) return;
+  const act = document.getElementById('v2-dock-ver') || document.querySelector('#v2-dock .dock-act'); if (!act) return;
   let b = document.getElementById('v2-dock-docs');
   if (!b) {
     b = document.createElement('button'); b.id = 'v2-dock-docs'; b.className = 'd-btn'; b.title = 'Documentos do processo marcado';
     b.innerHTML = '📂 <span class="d-lbl">Docs</span>';
     b.onclick = () => { const r = v2Selecionados()[0]; if (r) v2DocsAbrir(relRegistros.indexOf(r)); };
-    act.insertBefore(b, act.firstChild);
+    act.insertBefore(b, act.querySelector('.d-btn'));
   }
   b.style.display = relLinhasSelecionadas.size === 1 ? '' : 'none';
 };
