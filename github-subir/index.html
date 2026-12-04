@@ -702,6 +702,8 @@ header::before{display:none!important;}
 .hdr-titulo{flex:1;font-size:13px;font-weight:700;color:var(--text2);display:none;}
 header .badges .badge,header .badges button{background:var(--s1)!important;border:1px solid var(--border)!important;color:var(--text2)!important;border-radius:999px!important;height:32px;padding:0 12px!important;font-family:var(--font-sans)!important;font-size:12px!important;font-weight:600!important;letter-spacing:0!important;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow-sm);}
 header .badges .badge:hover,header .badges button:hover{color:var(--text)!important;border-color:var(--border2)!important;}
+header .badges .badge-c{display:none!important;} /* "ANTT 2025" era só um rótulo, sem função */
+@media (min-width:641px){ header .badges{flex-wrap:nowrap!important;} }
 
 /* ── Navegação ── */
 .tabs svg,.sheet svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;}
@@ -738,6 +740,10 @@ header .badges .badge:hover,header .badges button:hover{color:var(--text)!import
 @media (min-width:641px) and (max-width:1099px){
   .tabs{border-radius:12px!important;margin:0 0 18px!important;width:100%!important;top:8px!important;padding:5px!important;}
   .tab{padding:8px 12px!important;border-radius:8px!important;font-size:13px!important;gap:7px!important;}
+  /* todas as abas cabem: ícone em cima, nome curto embaixo, divididas igualmente */
+  .tabs{overflow:visible!important;justify-content:stretch!important;}
+  .tab{flex:1 1 0!important;min-width:0!important;flex-direction:column!important;gap:3px!important;padding:7px 2px!important;font-size:11px!important;text-align:center;}
+  .tab .lbl{display:none;} .tab .lbl-s{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
 }
 
 /* celular: barra inferior com 4 atalhos + "Mais" */
@@ -1753,7 +1759,7 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
   <button class="tab" data-tab="conf" data-primary="1" onclick="tab('conf',this)" title="Conformidade"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span class="lbl">Conformidade</span><span class="lbl-s">Conform.</span></button>
   <button class="tab" data-tab="prog" onclick="tab('prog',this)" title="Programação"><svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg><span class="lbl">Programação</span><span class="lbl-s">Program.</span></button>
   <button class="tab" data-tab="checklist" onclick="tab('checklist',this)" title="Checklist"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 12l2 2 4-4"/></svg><span class="lbl">Checklist</span><span class="lbl-s">Checklist</span></button>
-  <div class="nav-group">Mais</div>
+  <div class="nav-group">Consulta</div>
   <button class="tab" data-tab="senhas" onclick="tab('senhas',this)" title="Senhas"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 9.2-9.2M17 6l3 3M15 8l2 2"/></svg><span class="lbl">Senhas</span><span class="lbl-s">Senhas</span></button>
   <button class="tab" data-tab="noticias" onclick="tab('noticias',this)" title="Notícias"><svg viewBox="0 0 24 24"><path d="M4 5h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v10a2 2 0 0 1-2 2M8 9h5M8 13h5M8 17h3"/></svg><span class="lbl">Notícias</span><span class="lbl-s">Notícias</span></button>
   <button class="tab tab-more" type="button" onclick="navAbrirMais()" title="Mais"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span class="lbl">Mais</span><span class="lbl-s">Mais</span></button>
@@ -1775,16 +1781,15 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
 <div id="p-quadro" class="panel on">
 
   <!-- CABEÇALHO DO DIA -->
-  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-    <div>
-      <div style="font-size:20px;font-weight:900;color:var(--text);letter-spacing:-.3px;">
-        📊 Quadro de Informações
-      </div>
-      <div id="quadro-data-hora" style="font-size:12px;color:var(--text3);margin-top:2px;font-family:'JetBrains Mono',monospace;"></div>
+  <div class="pg-head">
+    <div class="pg-head-txt">
+      <div class="pg-kicker">Operação</div>
+      <h1 class="pg-title">Quadro de Informações</h1>
+      <div class="pg-sub">Quem está em campo, o que está pendente e os avisos da equipe. <span id="quadro-data-hora" style="color:var(--text3);"></span></div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button class="btn btn-primary" style="padding:8px 16px;font-size:12px;" onclick="quadroAbrirNovo()">＋ Novo Aviso</button>
-      <button class="btn btn-ghost" style="padding:8px 12px;font-size:12px;" onclick="quadroLimparConcluidos()">🗑 Limpar Concluídos</button>
+    <div class="pg-actions">
+      <button class="btn btn-primary" onclick="quadroAbrirNovo()"><span class="ico">＋</span> Novo aviso</button>
+      <button class="btn btn-ghost" onclick="quadroLimparConcluidos()">🗑 Limpar concluídos</button>
     </div>
   </div>
 
@@ -1924,19 +1929,25 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
 </div>
 
 <div id="p-conf" class="panel">
+  <div class="pg-head">
+    <div class="pg-head-txt">
+      <div class="pg-kicker">Ferramentas</div>
+      <h1 class="pg-title">Conformidade de Carga</h1>
+      <div class="pg-sub">Cole volumes, peso e medidas — o sistema indica o veículo, confere os limites da ANTT e monta a carga em 3D.</div>
+    </div>
+    <div class="pg-actions">
+      <button class="btn btn-ghost" onclick="limparTudo()">🗑 Limpar tudo</button>
+    </div>
+  </div>
   <div class="card">
-    <div class="card-hd">📋 Conformidade ANTT <small>AUTO-CHECK EM TEMPO REAL</small></div>
-
     <!-- COLAR DADOS -->
-    <div class="sl">Cole ou Preencha os Dados da Carga</div>
+    <div class="sl">Cole os dados da carga</div>
     <div class="paste-zone">
       <div class="paste-hint">📋 Cole os dados da carga — o jeito mais rápido é <b>uma linha por processo: VOLUMES PESO MEDIDAS</b><br><span style="opacity:.8">ex.: <code>1 20 20x20x20</code> · <code>4 100 2x 20x20x20 2x 40x40x40</code> · <code>6 1.200 120x100x110</code> — também aceita texto livre ("5 VOL 162kg DIM 80x60x35") e colunas do Excel</span></div>
       <textarea id="paste-input" placeholder="1 20 20x20x20&#10;4 100 2x 20x20x20 2x 40x40x40" onpaste="setTimeout(()=>parsePaste(),100)" oninput="parsePaste()"></textarea>
     </div>
     <div id="parse-result" style="margin-bottom:10px;font-size:11px;color:var(--cyan);font-family:'JetBrains Mono',monospace;"></div>
 
-    <!-- BOTÃO LIMPAR TUDO -->
-    <button class="btn btn-red" style="width:auto;padding:8px 18px;margin-bottom:14px;font-size:12px;" onclick="limparTudo()">🗑 Limpar Tudo</button>
 
     <!-- VEÍCULO -->
     <div class="sl">Veículo</div>
@@ -1953,7 +1964,7 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
     <div id="danger-info" style="margin-bottom:12px;"></div>
 
     <!-- CAMPOS MANUAIS -->
-    <div class="sl">Dados Manuais (em CM e KG)</div>
+    <div class="sl">Ou preencha à mão (cm e kg)</div>
     <div class="fg fg4" style="align-items:end;">
       <div class="fi">
         <label>Comprimento (cm)</label>
@@ -2034,12 +2045,16 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
 <!-- ══════════════ PROGRAMAÇÃO ══════════════ -->
 
 <div id="p-prog" class="panel">
-
-
+  <div class="pg-head">
+    <div class="pg-head-txt">
+      <div class="pg-kicker">Ferramentas</div>
+      <h1 class="pg-title">Programação de Transporte</h1>
+      <div class="pg-sub">Preencha os dados do transporte e gere a programação pronta para enviar ao motorista e ao cliente.</div>
+    </div>
+  </div>
 
   <!-- ── FORMULÁRIO ── -->
   <div class="card">
-    <div class="card-hd">📤 Programação de Transporte <small>PINHOLOG</small></div>
 
     <!-- ── CONTATOS DE EMERGÊNCIA — sempre visível no topo ── -->
     <div style="margin-bottom:16px;">
@@ -2203,14 +2218,21 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
 
 <!-- ══════════════ SENHAS TERMINAIS ══════════════ -->
 <div id="p-senhas" class="panel">
+  <div class="pg-head">
+    <div class="pg-head-txt">
+      <div class="pg-kicker">Consulta</div>
+      <h1 class="pg-title">Senhas dos Terminais</h1>
+      <div class="pg-sub">Logins, telefones e sites dos terminais e parceiros — busque pelo nome.</div>
+    </div>
+    <div class="pg-actions">
+      <button class="btn btn-primary" onclick="abrirNovoTerminal()"><span class="ico">＋</span> Novo terminal</button>
+    </div>
+  </div>
   <div class="card">
-    <div class="card-hd">🔑 Senhas Terminais <small>PINHOLOG — EDITÁVEL</small></div>
-
     <!-- Barra de busca + abas de categoria -->
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
       <input type="text" id="senha-search" placeholder="🔍 Buscar terminal..." oninput="renderSenhas()"
         style="flex:1;min-width:180px;background:var(--bg);border:1.5px solid var(--border);border-radius:10px;padding:9px 13px;color:var(--text);font-size:13px;"/>
-      <button class="btn btn-primary" style="padding:8px 16px;font-size:12px;" onclick="abrirNovoTerminal()">＋ Novo</button>
     </div>
 
     <!-- Tabs por categoria -->
@@ -2252,8 +2274,14 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
 
 <!-- ══════════════ CHECKLIST ══════════════ -->
 <div id="p-checklist" class="panel">
+  <div class="pg-head">
+    <div class="pg-head-txt">
+      <div class="pg-kicker">Ferramentas</div>
+      <h1 class="pg-title">Checklist de Coleta</h1>
+      <div class="pg-sub">Monte o checklist da coleta (ou gere a partir de um processo no Fluxo) e baixe o PDF com o desenho da carga.</div>
+    </div>
+  </div>
   <div class="card">
-    <div class="card-hd">📋 Checklist de Coleta <small>GERA PDF COM LOGO PINHOLOG</small></div>
 
     <!-- Dados do cabeçalho -->
     <div class="sl">Dados da Operação</div>
@@ -2843,12 +2871,13 @@ EST01234 - EM TRÂNSITO - ENTREGA AMANHÃ
 <div id="p-dashboards" class="panel"></div>
 
 <div id="p-noticias" class="panel">
-  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
-    <div>
-      <div style="font-size:16px;font-weight:800;color:var(--text);">📰 Notícias</div>
-      <div style="font-size:11px;color:var(--text3);">Logística, comércio exterior, política e economia — o que pode influenciar a operação.</div>
+  <div class="pg-head">
+    <div class="pg-head-txt">
+      <div class="pg-kicker">Consulta</div>
+      <h1 class="pg-title">Notícias</h1>
+      <div class="pg-sub">Logística, comércio exterior, política e economia — o que pode influenciar a operação.</div>
     </div>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <div class="pg-actions">
       <div id="noticias-atualizado" style="font-size:10px;color:var(--text3);white-space:nowrap;"></div>
       <button class="btn btn-ghost" style="font-size:12px;" onclick="noticiasAtualizar(true)">🔄 Atualizar</button>
     </div>
@@ -13834,7 +13863,16 @@ function v2AtualizarPendencias() {
   const _abrirRapida = relAbrirConformidadeCargaSolta;
   relAbrirConformidadeCargaSolta = function () { _abrirRapida.apply(this, arguments); v2BotaoConfCompletaNoModalRapido(); };
   v2MontarDock();
-  if (window.innerWidth <= 640) { const pbx = document.getElementById('rel-pendencias'); if (pbx) pbx.removeAttribute('open'); }
+  // Pendências começam fechadas (os cartões do fluxo aparecem logo); lembra se a pessoa abrir
+  { const pbx = document.getElementById('rel-pendencias');
+    if (pbx) {
+      let aberta = false; try { aberta = localStorage.getItem('v2_pend_aberta') === '1'; } catch (e) {}
+      if (aberta && window.innerWidth > 640) pbx.setAttribute('open', ''); else pbx.removeAttribute('open');
+      const hint = pbx.querySelector('.pend-hint');
+      const atualizarHint = () => { if (hint) hint.textContent = pbx.open ? '▲ recolher' : '▼ ver pendências'; };
+      atualizarHint();
+      pbx.addEventListener('toggle', () => { atualizarHint(); try { localStorage.setItem('v2_pend_aberta', pbx.open ? '1' : '0'); } catch (e) {} });
+    } }
   // Volta pra última aba usada
   let ultima = null;
   try { ultima = localStorage.getItem('agenterodo_aba'); } catch (e) {}
