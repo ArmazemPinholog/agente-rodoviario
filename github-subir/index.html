@@ -10656,7 +10656,7 @@ const REL_SETORES = [
     id: 'emissao', label: 'Emissão / ADM', icone: '🟢',
     grupos: [
       { titulo: '🟢 Liberação', campos: [
-        { campo:'liberarAte', cabecalho:'LIBERAR ATÉ', label:'Liberar Até', tipo:'datahora' },
+        { campo:'liberarAte', cabecalho:'LIBERAR ATÉ', label:'Liberar Até (só horário)', tipo:'time', agora:true },
         { campo:'liberadoEmissaoAdm', cabecalho:'LIBERADO EMISSÃO ADM', label:'Liberado Emissão ADM', tipo:'select' },
         { campo:'responsavelEmissao', cabecalho:'RESPONSÁVEL EMISSÃO', label:'Responsável Emissão', tipo:'select' },
       ]},
@@ -11059,8 +11059,14 @@ function relValorAtualCampo(def, r) {
   if (def.campo in relEdtRascunho) return relEdtRascunho[def.campo];
   const todos = (r && r._todos) || {};
   const valorTodos = relTodosBuscar(todos, def.cabecalho);
-  if (valorTodos !== '') return valorTodos;
-  return (r && r[def.campo]) || '';
+  let v = valorTodos !== '' ? valorTodos : ((r && r[def.campo]) || '');
+  // Campo só-horário (ex.: LIBERAR ATÉ): linhas antigas ainda podem trazer
+  // "yyyy-MM-ddTHH:mm" — mostra só a hora, no formato que <input type=time> aceita.
+  if (def.tipo === 'time' && typeof v === 'string') {
+    const m = v.match(/(?:^|[T ])(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (m) v = m[1].padStart(2, '0') + ':' + m[2] + ':' + (m[3] || '00');
+  }
+  return v;
 }
 
 function relRenderSetorTabs() {
