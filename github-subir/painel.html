@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer"/>
 <title>Portal do Cliente</title>
 <script>
-(function(){ try { var t = localStorage.getItem('painel_tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
+(function(){ try { var t = localStorage.getItem('painel_tema'); if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -369,10 +369,10 @@ footer{max-width:1280px;margin:0 auto;padding:0 24px 40px;color:var(--text3);fon
    Grafite neutro, linhas finas, botão principal branco (como no site),
    ciano só para o que é interativo, magenta só no logo.
    Os emojis do sistema são desenhados por uma fonte de ícones de traço
-   (ar-icons.woff2): o texto continua o mesmo, só muda o desenho. */
-@font-face{font-family:'AR Icons';src:url(ar-icons.woff2) format('woff2');font-weight:100 900;font-display:swap;unicode-range: U+23ed, U+23f0-23f1, U+23f3, U+23f8, U+2600, U+2622, U+2693, U+2696, U+2699, U+26a0-26a1, U+2702, U+2705, U+2708-2709, U+270f, U+2728, U+2744, U+274c, U+fe0f, U+1f195, U+1f30d-1f30e, U+1f319, U+1f389, U+1f39b, U+1f3a5, U+1f3a8, U+1f3c1, U+1f3db, U+1f3e2, U+1f3ed, U+1f3f7, U+1f441, U+1f44d, U+1f464-1f465, U+1f4ac, U+1f4b0, U+1f4b3, U+1f4b5, U+1f4bb-1f4bc, U+1f4be, U+1f4c1-1f4c2, U+1f4c4-1f4c6, U+1f4c8, U+1f4ca-1f4ce, U+1f4d0-1f4d1, U+1f4d5, U+1f4d7, U+1f4dc-1f4de, U+1f4e1, U+1f4e3-1f4e6, U+1f4e8-1f4e9, U+1f4ed-1f4ee, U+1f4f0-1f4f2, U+1f4f7, U+1f504, U+1f50d-1f50e, U+1f511-1f512, U+1f514, U+1f516-1f517, U+1f550, U+1f575, U+1f5bc, U+1f5c2, U+1f5c4, U+1f5d1, U+1f5d3, U+1f5fa, U+1f648, U+1f68c, U+1f690, U+1f69a-1f69b, U+1f6a2, U+1f6a6-1f6a8, U+1f6ab, U+1f6c3, U+1f6e1, U+1f6e3, U+1f6f0, U+1f916, U+1f91d, U+1f9d1, U+1f9fe, U+1faaa;}
-@font-face{font-family:'JetBrains Mono';src:url(ar-icons.woff2) format('woff2');font-weight:100 900;font-display:swap;unicode-range: U+23ed, U+23f0-23f1, U+23f3, U+23f8, U+2600, U+2622, U+2693, U+2696, U+2699, U+26a0-26a1, U+2702, U+2705, U+2708-2709, U+270f, U+2728, U+2744, U+274c, U+fe0f, U+1f195, U+1f30d-1f30e, U+1f319, U+1f389, U+1f39b, U+1f3a5, U+1f3a8, U+1f3c1, U+1f3db, U+1f3e2, U+1f3ed, U+1f3f7, U+1f441, U+1f44d, U+1f464-1f465, U+1f4ac, U+1f4b0, U+1f4b3, U+1f4b5, U+1f4bb-1f4bc, U+1f4be, U+1f4c1-1f4c2, U+1f4c4-1f4c6, U+1f4c8, U+1f4ca-1f4ce, U+1f4d0-1f4d1, U+1f4d5, U+1f4d7, U+1f4dc-1f4de, U+1f4e1, U+1f4e3-1f4e6, U+1f4e8-1f4e9, U+1f4ed-1f4ee, U+1f4f0-1f4f2, U+1f4f7, U+1f504, U+1f50d-1f50e, U+1f511-1f512, U+1f514, U+1f516-1f517, U+1f550, U+1f575, U+1f5bc, U+1f5c2, U+1f5c4, U+1f5d1, U+1f5d3, U+1f5fa, U+1f648, U+1f68c, U+1f690, U+1f69a-1f69b, U+1f6a2, U+1f6a6-1f6a8, U+1f6ab, U+1f6c3, U+1f6e1, U+1f6e3, U+1f6f0, U+1f916, U+1f91d, U+1f9d1, U+1f9fe, U+1faaa;}
-html:root:root{--font-sans:'Inter','AR Icons',system-ui,-apple-system,'Segoe UI',sans-serif;--font-display:'Space Grotesk','Inter','AR Icons',system-ui,sans-serif;--font-mono:'JetBrains Mono','AR Icons',monospace;font-variant-emoji:text;
+   (ar-icons-cor.ttf): o texto continua o mesmo, só muda o desenho. */
+@font-face{font-family:'AR Icons';src:url(ar-icons-cor.ttf) format('truetype');font-weight:100 900;font-display:swap;unicode-range:U+1f4b5,U+1f7e3,U+1f4ee,U+1fa7b,U+1f575,U+1f3ed,U+1f4e5,U+1f537,U+1f91d,U+1f30e,U+1f6ab,U+1f4cd,U+1f4d0,U+1f4cc,U+1f4ca,U+1f4ce,U+1f3c1,U+1f4ed,U+23f8,U+2708,U+1f3f7,U+1f464,U+1f4c8,U+1f4dd,U+1f5fa,U+1f4c1,U+1f4e6,U+1faaa,U+23f1,U+1f30d,U+1f4f1,U+1f7e0,U+1f7e2,U+1f4e8,U+2b07,U+1f319,U+1f5bc,U+1f3a5,U+1f648,U+1f6a8,U+1f39b,U+1f389,U+1f4d1,U+1f4c6,U+1f4e4,U+1f4e1,U+1f441,U+1f4bb,U+1f4de,U+1f4e9,U+23ed,U+1f4be,U+1f7e1,U+1f4f7,U+1f44d,U+1f4dc,U+1f4c2,U+1f465,U+1f4c4,U+1f4bc,U+1f4e3,U+1f6f0,U+1f4f2,U+1f4c5,U+270f,U+1f4cb,U+1f4f0,U+1f916,U+1f6c3,U+1f4d7,U+26a1,U+2693,U+2744,U+2702,U+2b06,U+1f9fe,U+1f516,U+2622,U+1f6a6,U+1f6e1,U+1f5d3,U+2728,U+2696,U+1f195,U+1f50e,U+1f4ac,U+1f512,U+1f6a2,U+1f4b0,U+1f514,U+1f3e2,U+1f69b,U+1f535,U+1f3a8,U+1f9d1,U+1f504,U+1f5d1,U+2611,U+2b1c,U+1f69a,U+2b05,U+1f690,U+1f550,U+26a0,U+23f3,U+1f6a7,U+1f4b3,U+1f517,U+1f68c,U+2600,U+274c,U+1f50d,U+2699,U+2709,U+2705,U+26f6,U+1f534,U+1f4d5,U+1f6e3,U+23f0,U+1f3db,U+1f511,U+1f5c4,U+1f5c2,U+1f95a;}
+@font-face{font-family:'JetBrains Mono';src:url(ar-icons-cor.ttf) format('truetype');font-weight:100 900;font-display:swap;unicode-range:U+1f4b5,U+1f7e3,U+1f4ee,U+1fa7b,U+1f575,U+1f3ed,U+1f4e5,U+1f537,U+1f91d,U+1f30e,U+1f6ab,U+1f4cd,U+1f4d0,U+1f4cc,U+1f4ca,U+1f4ce,U+1f3c1,U+1f4ed,U+23f8,U+2708,U+1f3f7,U+1f464,U+1f4c8,U+1f4dd,U+1f5fa,U+1f4c1,U+1f4e6,U+1faaa,U+23f1,U+1f30d,U+1f4f1,U+1f7e0,U+1f7e2,U+1f4e8,U+2b07,U+1f319,U+1f5bc,U+1f3a5,U+1f648,U+1f6a8,U+1f39b,U+1f389,U+1f4d1,U+1f4c6,U+1f4e4,U+1f4e1,U+1f441,U+1f4bb,U+1f4de,U+1f4e9,U+23ed,U+1f4be,U+1f7e1,U+1f4f7,U+1f44d,U+1f4dc,U+1f4c2,U+1f465,U+1f4c4,U+1f4bc,U+1f4e3,U+1f6f0,U+1f4f2,U+1f4c5,U+270f,U+1f4cb,U+1f4f0,U+1f916,U+1f6c3,U+1f4d7,U+26a1,U+2693,U+2744,U+2702,U+2b06,U+1f9fe,U+1f516,U+2622,U+1f6a6,U+1f6e1,U+1f5d3,U+2728,U+2696,U+1f195,U+1f50e,U+1f4ac,U+1f512,U+1f6a2,U+1f4b0,U+1f514,U+1f3e2,U+1f69b,U+1f535,U+1f3a8,U+1f9d1,U+1f504,U+1f5d1,U+2611,U+2b1c,U+1f69a,U+2b05,U+1f690,U+1f550,U+26a0,U+23f3,U+1f6a7,U+1f4b3,U+1f517,U+1f68c,U+2600,U+274c,U+1f50d,U+2699,U+2709,U+2705,U+26f6,U+1f534,U+1f4d5,U+1f6e3,U+23f0,U+1f3db,U+1f511,U+1f5c4,U+1f5c2,U+1f95a;}
+html:root:root{--font-sans:'Inter','AR Icons',system-ui,-apple-system,'Segoe UI',sans-serif;--font-display:'Space Grotesk','Inter','AR Icons',system-ui,sans-serif;--font-mono:'JetBrains Mono','AR Icons',monospace;
   --radius-sm:8px;--radius-md:10px;--radius-lg:14px;--radius-xl:18px;}
 html:root[data-theme="dark"]{color-scheme:dark;
   --bg:#08090b;--s1:#0f1114;--s2:#0b0d10;--s3:#171a1f;
@@ -520,6 +520,24 @@ html .ar-scrim{background:linear-gradient(180deg,transparent,rgba(3,3,5,.55) 45%
 html[data-theme="light"] .nav-brand-mark img,html[data-theme="light"] .logo-chip img{width:52px!important;height:52px!important;filter:saturate(1.25) contrast(1.15);}
 @media (max-width:760px){#av-gal{opacity:.38;}html .pg-head .btn{font-size:12px;padding-left:10px;padding-right:10px;letter-spacing:-.02em;}html .seg .btn,html .seg button{font-size:12px;padding-left:8px;padding-right:8px;}}
 html[data-theme="light"] .nav-brand-mark img,html[data-theme="light"] .logo-chip img,html[data-theme="light"] .pt-logo.agente img{filter:saturate(1.3);-webkit-mask-image:radial-gradient(circle,#000 42%,transparent 70%);mask-image:radial-gradient(circle,#000 42%,transparent 70%);}
+
+/* ═══ 4ª versão — cor e vida (15/12/2026): ícones coloridos por assunto, cada
+   setor com a sua cor, cantos arredondados. Cores dos ícones: ar-icons-cor.ttf
+   (paleta 0 = escuro, 1 = claro, 2 = tinta escura, 3 = branco). */
+@font-palette-values --ic-claro{font-family:'AR Icons','JetBrains Mono';base-palette:1;}
+@font-palette-values --ic-tinta{font-family:'AR Icons','JetBrains Mono';base-palette:2;}
+@font-palette-values --ic-branco{font-family:'AR Icons','JetBrains Mono';base-palette:3;}
+html[data-theme="light"]{font-palette:--ic-claro;}
+html[data-theme="dark"] .btn-primary{font-palette:--ic-tinta;} html[data-theme="light"] .btn-primary{font-palette:--ic-branco;}
+html[data-theme="dark"] .seg .btn-primary{font-palette:normal;} html[data-theme="light"] .seg .btn-primary{font-palette:--ic-claro;}
+
+html .dz-hero,html #ar-login .ar-form{border-radius:20px;}
+html .stat-card{border-radius:18px;} html .dz-stat,html .dz-card,html .filter-card,html .card,html .pend-box,html .bento-card,.fx-card{border-radius:18px;}
+html .dz-hero::before,html #ar-login .ar-form::before{inset:0;border-radius:inherit;padding:1px;
+  background:linear-gradient(135deg,var(--quina),transparent 32%,transparent 70%,var(--plasma));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);opacity:.8;}
+html .dz-hero{overflow:hidden;}
+html .btn{border-radius:11px;}
 </style>
 </head>
 <body>
@@ -1886,6 +1904,8 @@ const DashExport = (() => {
         prog(`Montando página ${pagina}… (${Math.round((i / blocos.length) * 100)}%)`);
         const canvas = await h2c(blocos[i], {
           scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true, windowWidth: 1280,
+          // copia só o relatório: com o Fluxo aberto a página passa de 250 mil elementos e travava
+          ignoreElements: el => el.parentNode === document.body && el !== host && !/^(STYLE|LINK)$/.test(el.tagName),
           onclone: d => { d.documentElement.setAttribute('data-theme', 'light'); d.documentElement.classList.add('dz-pdf-modo'); },
         });
         let w = LW, h = canvas.height * LW / canvas.width;
