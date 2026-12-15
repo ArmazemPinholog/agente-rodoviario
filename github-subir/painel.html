@@ -114,6 +114,13 @@ footer{max-width:1280px;margin:0 auto;padding:0 24px 40px;color:var(--text3);fon
 .dz-delta.bom{color:var(--dz-good-tx);} .dz-delta.ruim{color:var(--dz-crit);} .dz-delta.neutro{color:var(--text3);font-weight:600;}
 .dz-card{background:var(--s1);border:1px solid var(--border);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow-sm);min-width:0;margin-bottom:14px;}
 .dz-card header{margin-bottom:14px;}
+.dz-stat-btn{text-align:left;cursor:pointer;font:inherit;color:inherit;transition:border-color .15s,transform .1s;}
+.dz-stat-btn:hover{border-color:var(--dz-c1);}
+.dz-stat-btn.on{border-color:var(--dz-c1);box-shadow:0 0 0 2px var(--dz-area);}
+.dz-stat-ver{font-size:11px;font-weight:700;color:var(--dz-c1);margin-top:6px;}
+.dz-vc-box{margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--s1);}
+.dz-vc-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;}
+.dz-vc-top .dz-sub-t{margin:0;}
 .dz-sub-t{font-size:12.5px;font-weight:800;color:var(--text2);margin:6px 0 8px;}
 .dz-card h3{font-size:14.5px;font-weight:800;color:var(--text);letter-spacing:-.01em;}
 .dz-card header p{font-size:12px;color:var(--text3);margin-top:2px;}
@@ -1063,6 +1070,29 @@ const Dash = (() => {
   const VC_ROT = { adiantado: ['Adiantado', 'var(--dz-c3)'], nodia: ['No dia do vencimento', 'var(--dz-c1)'], vencido: ['Coletou após o vencimento', 'var(--dz-crit)'], semcoleta: ['Vencido sem coleta', 'var(--dz-crit)'], avencer: ['A vencer', 'var(--dz-c4)'] };
   const pilulaVenc = p => { const s = vencStatus(p), r = VC_ROT[s]; return r ? `<span class="dz-pill"><i style="background:${r[1]}"></i>${r[0]}</span>` : '—'; };
   function diasAteVenc(p) { const d = paraData(dia10(p.venc)); const h = new Date(); h.setHours(0, 0, 0, 0); return d ? Math.round((d - h) / diaMs) : null; }
+  // Clique nos botões do bloco Vencimento × Coleta: lista os processos com as datas
+  const VC_STORE = {};
+  const VC_FILTROS = { todos: ['Todos os processos com vencimento', () => true], adiantado: ['Adiantados — coletados antes do vencimento', s => s === 'adiantado'], nodia: ['Coletados no dia do vencimento', s => s === 'nodia'], vencidos: ['Vencidos — coletados após o vencimento ou sem coleta', s => s === 'vencido' || s === 'semcoleta'], avencer: ['A vencer — ainda sem coleta', s => s === 'avencer'] };
+  function vcAbrir(id, k) {
+    const st = VC_STORE[id]; const det = document.getElementById(id + '-det'); if (!st || !det) return;
+    const tiles = document.getElementById(id + '-tiles');
+    if (st.aberto === k) { st.aberto = ''; det.innerHTML = ''; tiles.querySelectorAll('.dz-stat-btn').forEach(b => b.classList.remove('on')); return; }
+    st.aberto = k;
+    tiles.querySelectorAll('.dz-stat-btn').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+    const [titulo, teste] = VC_FILTROS[k];
+    const procs = st.com.filter(p => teste(vencStatus(p))).sort((a, b) => dia10(a.venc).localeCompare(dia10(b.venc)) || String(a.ref).localeCompare(String(b.ref)));
+    const difDias = p => { const c = paraData(dia10(p.dataColeta)), v = paraData(dia10(p.venc)); if (!c || !v) return '—'; const d = Math.round((c - v) / diaMs); return d === 0 ? 'no dia' : d < 0 ? `${-d} d antes` : `<b style="color:var(--dz-crit)">${d} d depois</b>`; };
+    const cols = [
+      ...(st.interno ? [{ t: 'Cliente', f: p => esc(p.cliente) }] : []),
+      { t: 'Referência', f: p => `<b>${esc(p.ref || '—')}</b>` },
+      { t: 'Vencimento', f: p => esc(dataBR(dia10(p.venc))) },
+      { t: 'Coleta', f: p => esc(dataBR(dia10(p.dataColeta)) || '—') },
+      { t: 'Coleta × vencimento', f: difDias },
+      { t: 'Situação', f: pilulaVenc },
+    ];
+    det.innerHTML = `<div class="dz-vc-box"><div class="dz-vc-top"><h4 class="dz-sub-t">${esc(titulo)} (${fmtInt(procs.length)})</h4><button type="button" class="btn btn-ghost btn-sm" onclick="Dash.vcAbrir('${id}','${k}')">Fechar ✕</button></div>${tabela(procs, cols, { vazio: 'Nenhum processo nesta situação.' })}</div>`;
+    det.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
   function vencColetaCard(lista, interno) {
     const com = lista.filter(p => vencStatus(p));
     if (!com.length) return '';
@@ -1071,13 +1101,16 @@ const Dash = (() => {
     const coletados = n.adiantado + n.nodia + n.vencido;
     const acur = coletados ? (n.adiantado + n.nodia) / coletados : null;
     const pc = x => coletados ? ` · ${fmtPct(x / coletados)} dos coletados` : '';
-    const tiles = `<div class="dz-tiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
-      ${stat('Com vencimento', fmtInt(com.length), 'processos com prazo de armazenagem')}
-      ${stat('Adiantados', fmtInt(n.adiantado), 'coleta antes do vencimento' + pc(n.adiantado))}
-      ${stat('No dia', fmtInt(n.nodia), 'coleta no dia do vencimento' + pc(n.nodia))}
-      ${stat('Vencidos', fmtInt(n.vencido + n.semcoleta), `${fmtInt(n.vencido)} coletados após · ${fmtInt(n.semcoleta)} sem coleta`)}
-      ${stat('A vencer', fmtInt(n.avencer), 'ainda dentro do prazo, sem coleta')}
-    </div>`;
+    const vcId = 'vc' + Math.random().toString(36).slice(2, 7);
+    VC_STORE[vcId] = { com, interno, aberto: '' };
+    const bt = (k, rot, val, sub) => `<button type="button" class="dz-stat dz-stat-btn" data-k="${k}" onclick="Dash.vcAbrir('${vcId}','${k}')"><div class="dz-stat-l">${rot}</div><div class="dz-stat-v">${val}</div><div class="dz-stat-s">${sub}</div><div class="dz-stat-ver">Ver processos e datas ›</div></button>`;
+    const tiles = `<div class="dz-tiles" id="${vcId}-tiles" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
+      ${bt('todos', 'Com vencimento', fmtInt(com.length), 'processos com prazo de armazenagem')}
+      ${bt('adiantado', 'Adiantados', fmtInt(n.adiantado), 'coleta antes do vencimento' + pc(n.adiantado))}
+      ${bt('nodia', 'No dia', fmtInt(n.nodia), 'coleta no dia do vencimento' + pc(n.nodia))}
+      ${bt('vencidos', 'Vencidos', fmtInt(n.vencido + n.semcoleta), `${fmtInt(n.vencido)} coletados após · ${fmtInt(n.semcoleta)} sem coleta`)}
+      ${bt('avencer', 'A vencer', fmtInt(n.avencer), 'ainda dentro do prazo, sem coleta')}
+    </div><div id="${vcId}-det" class="dz-vc-det"></div>`;
     const meses = new Map();
     com.forEach(p => {
       const k = dia10(p.dataColeta || p.venc).slice(0, 7);
@@ -1219,7 +1252,7 @@ const Dash = (() => {
     return { lista, metricas: m };
   }
 
-  return { slaRegiao, slaMeta, slaMetas, ufDe, mzSet, mzExportar, ritmoModo, ritmoDados, dataRef, paraData, serieTempo, ETAPAS, normalizar, paraCliente, periodo, noPeriodo, metricas, render, filtrarTabela, fase, FASES, esc, norm, dataBR, iso, fmtInt, fmtPeso, fmtBRL, fmtPct, CAMPOS_CLIENTE };
+  return { vcAbrir, slaRegiao, slaMeta, slaMetas, ufDe, mzSet, mzExportar, ritmoModo, ritmoDados, dataRef, paraData, serieTempo, ETAPAS, normalizar, paraCliente, periodo, noPeriodo, metricas, render, filtrarTabela, fase, FASES, esc, norm, dataBR, iso, fmtInt, fmtPeso, fmtBRL, fmtPct, CAMPOS_CLIENTE };
 })();
 
 // ═══════════════════════════════════════════════════════════════════════
