@@ -114,6 +114,7 @@ footer{max-width:1280px;margin:0 auto;padding:0 24px 40px;color:var(--text3);fon
 .dz-delta.bom{color:var(--dz-good-tx);} .dz-delta.ruim{color:var(--dz-crit);} .dz-delta.neutro{color:var(--text3);font-weight:600;}
 .dz-card{background:var(--s1);border:1px solid var(--border);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow-sm);min-width:0;margin-bottom:14px;}
 .dz-card header{margin-bottom:14px;}
+.dz-sub-t{font-size:12.5px;font-weight:800;color:var(--text2);margin:6px 0 8px;}
 .dz-card h3{font-size:14.5px;font-weight:800;color:var(--text);letter-spacing:-.01em;}
 .dz-card header p{font-size:12px;color:var(--text3);margin-top:2px;}
 .dz-grid2{display:grid;grid-template-columns:2fr 1fr;gap:14px;}
@@ -441,7 +442,7 @@ const Dash = (() => {
       status: row.status || v('STATUS'), etapa,
       categoria: v('CATEGORIA').toUpperCase(), tipoCarga: v('TIPO DE CARGA'),
       origem: v('ORIGEM'), destino: v('DESTINO'), localColeta: row.local_coleta || v('LOCAL COLETA'), localEntrega: row.local_entrega || v('LOCAL DE ENTREGA'),
-      dataReceb: row.data_recebimento || '', dataLib: row.data_liberacao || '', horaLib: row.hora_liberacao || '', horaReceb: row.hora_recebimento || '', horaColeta: v('HORA COLETA'), janela: v('JANELA DE DESCARGA'), chegada: v('HORÁRIO DE CHEGADA NO CLIENTE'), dataColeta: row.data_carregamento || v('DATA COLETA'), dataEntrega: row.data_descarga || v('DATA ENTREGA'),
+      dataReceb: row.data_recebimento || '', dataLib: row.data_liberacao || '', horaLib: row.hora_liberacao || '', horaReceb: row.hora_recebimento || '', horaColeta: v('HORA COLETA'), janela: v('JANELA DE DESCARGA'), chegada: v('HORÁRIO DE CHEGADA NO CLIENTE'), dataColeta: row.data_carregamento || v('DATA COLETA'), dataEntrega: row.data_descarga || v('DATA ENTREGA'), venc: v('VENCIMENTO DE ARMAZENAGEM') || v('VENCIMENTO DA ARMZ') || v('VENCIMENTO'),
       volume: /\d/.test(volTxt) ? (parseInt(volTxt.match(/\d+/)[0], 10) || 0) : 0,
       peso: num(v('PESO (KG)')), medidas: v('OBSERVAÇÃO CARGA'),
       nfValor: /^\s*(R\$\s*)?[\d.,]+\s*$/.test(nfTxt) ? num(nfTxt) : 0,
@@ -453,7 +454,7 @@ const Dash = (() => {
       trava: norm(v('HOUVE TRAVA?')) === 'sim', motivoTrava: v('MOTIVO'),
     };
   }
-  const CAMPOS_CLIENTE = ['chegada', 'dataLib', 'horaLib', 'horaReceb', 'horaColeta', 'janela', 'ref', 'status', 'etapa', 'categoria', 'tipoCarga', 'origem', 'destino', 'localColeta', 'localEntrega', 'dataReceb', 'dataColeta', 'dataEntrega', 'volume', 'peso', 'medidas', 'nfValor', 'tipoVeiculo', 'h1', 'ok1', 'hProg', 'okProg'];
+  const CAMPOS_CLIENTE = ['chegada', 'dataLib', 'horaLib', 'horaReceb', 'horaColeta', 'janela', 'ref', 'status', 'etapa', 'categoria', 'tipoCarga', 'origem', 'destino', 'localColeta', 'localEntrega', 'dataReceb', 'dataColeta', 'dataEntrega', 'venc', 'volume', 'peso', 'medidas', 'nfValor', 'tipoVeiculo', 'h1', 'ok1', 'hProg', 'okProg'];
   function paraCliente(p, opcoes) {
     const o = {}; CAMPOS_CLIENTE.forEach(k => { o[k] = p[k]; });
     if (opcoes && opcoes.motorista) { o.placa = p.placa; o.motorista = p.motorista; }
@@ -1049,6 +1050,68 @@ const Dash = (() => {
 
   // ── Montagem do painel ─────────────────────────────────────────────
   // modo: 'interno' (todos os clientes, com custos/equipes) | 'cliente'
+  // ── Vencimento da armazenagem × coleta (mesmo critério do KPI Valmet) ─
+  // adiantado = coletou antes do vencimento · no dia · vencido = coletou depois.
+  // Sem coleta ainda: "a vencer" (prazo futuro) ou "vencido sem coleta".
+  const dia10 = s => { const m = String(s || '').match(/^(\d{4}-\d{2}-\d{2})/); return m ? m[1] : ''; };
+  function vencStatus(p) {
+    const v = dia10(p.venc); if (!v) return '';
+    const c = dia10(p.dataColeta);
+    if (!c) return v < iso(new Date()) ? 'semcoleta' : 'avencer';
+    return c < v ? 'adiantado' : c === v ? 'nodia' : 'vencido';
+  }
+  const VC_ROT = { adiantado: ['Adiantado', 'var(--dz-c3)'], nodia: ['No dia do vencimento', 'var(--dz-c1)'], vencido: ['Coletou após o vencimento', 'var(--dz-crit)'], semcoleta: ['Vencido sem coleta', 'var(--dz-crit)'], avencer: ['A vencer', 'var(--dz-c4)'] };
+  const pilulaVenc = p => { const s = vencStatus(p), r = VC_ROT[s]; return r ? `<span class="dz-pill"><i style="background:${r[1]}"></i>${r[0]}</span>` : '—'; };
+  function diasAteVenc(p) { const d = paraData(dia10(p.venc)); const h = new Date(); h.setHours(0, 0, 0, 0); return d ? Math.round((d - h) / diaMs) : null; }
+  function vencColetaCard(lista, interno) {
+    const com = lista.filter(p => vencStatus(p));
+    if (!com.length) return '';
+    const n = { adiantado: 0, nodia: 0, vencido: 0, semcoleta: 0, avencer: 0 };
+    com.forEach(p => { n[vencStatus(p)]++; });
+    const coletados = n.adiantado + n.nodia + n.vencido;
+    const acur = coletados ? (n.adiantado + n.nodia) / coletados : null;
+    const pc = x => coletados ? ` · ${fmtPct(x / coletados)} dos coletados` : '';
+    const tiles = `<div class="dz-tiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+      ${stat('Com vencimento', fmtInt(com.length), 'processos com prazo de armazenagem')}
+      ${stat('Adiantados', fmtInt(n.adiantado), 'coleta antes do vencimento' + pc(n.adiantado))}
+      ${stat('No dia', fmtInt(n.nodia), 'coleta no dia do vencimento' + pc(n.nodia))}
+      ${stat('Vencidos', fmtInt(n.vencido + n.semcoleta), `${fmtInt(n.vencido)} coletados após · ${fmtInt(n.semcoleta)} sem coleta`)}
+      ${stat('A vencer', fmtInt(n.avencer), 'ainda dentro do prazo, sem coleta')}
+    </div>`;
+    const meses = new Map();
+    com.forEach(p => {
+      const k = dia10(p.dataColeta || p.venc).slice(0, 7);
+      if (!meses.has(k)) meses.set(k, { k, total: 0, adiantado: 0, nodia: 0, vencido: 0, semcoleta: 0, avencer: 0 });
+      const g = meses.get(k); g.total++; g[vencStatus(p)]++;
+    });
+    const linhas = [...meses.values()].sort((a, b) => a.k.localeCompare(b.k));
+    const mesTxt = k => { const [a, m] = k.split('-'); return `${MESES[+m - 1] || m}/${a.slice(2)}`; };
+    const acurMes = g => { const c = g.adiantado + g.nodia + g.vencido; return c ? (g.adiantado + g.nodia) / c : null; };
+    const tabMes = tabela(linhas, [
+      { t: 'Mês', f: g => `<b>${esc(mesTxt(g.k))}</b>` },
+      { t: 'Total', num: true, f: g => fmtInt(g.total) },
+      { t: 'Adiantados', num: true, f: g => fmtInt(g.adiantado) },
+      { t: 'No dia', num: true, f: g => fmtInt(g.nodia) },
+      { t: 'Vencidos', num: true, f: g => fmtInt(g.vencido + g.semcoleta) },
+      { t: 'Acuracidade', num: true, f: g => { const a = acurMes(g); return a == null ? '—' : `<b style="color:${a >= 0.98 ? 'var(--dz-good-tx)' : a >= 0.9 ? 'var(--dz-warn)' : 'var(--dz-crit)'}">${fmtPct(a)}</b>`; } },
+    ], { busca: false });
+    const atencao = com.filter(p => ['semcoleta', 'avencer'].includes(vencStatus(p))).sort((a, b) => dia10(a.venc).localeCompare(dia10(b.venc))).slice(0, 40);
+    const cols = [
+      ...(interno ? [{ t: 'Cliente', f: p => `<b>${esc(p.cliente)}</b>` }] : []),
+      { t: 'Referência', f: p => `<b>${esc(p.ref || '—')}</b>` },
+      { t: 'Vencimento', f: p => esc(dataBR(dia10(p.venc))) },
+      { t: 'Prazo', num: true, f: p => { const d = diasAteVenc(p); return d == null ? '—' : d < 0 ? `<b style="color:var(--dz-crit)">${-d} d vencido</b>` : d === 0 ? '<b>hoje</b>' : `${d} d`; } },
+      { t: 'Coleta', f: p => esc(dataBR(dia10(p.dataColeta)) || '—') },
+      { t: 'Situação', f: pilulaVenc },
+    ];
+    return card('Vencimento da armazenagem × Coleta', 'Coleta feita antes ou no dia do vencimento conta como dentro do prazo',
+      tiles +
+      `<div class="dz-meters" style="margin:16px 0;">${medidor(acur, 0.98, 'Acuracidade de coleta', `${fmtInt(n.adiantado + n.nodia)} de ${fmtInt(coletados)} coletas no prazo`)}</div>` +
+      `<h4 class="dz-sub-t">Por mês</h4>${tabMes}` +
+      (atencao.length ? `<h4 class="dz-sub-t" style="margin-top:18px;">Próximos vencimentos e vencidos sem coleta (${fmtInt(atencao.length)})</h4>${tabela(atencao, cols, { busca: false })}` : ''));
+  }
+
+
   function render(el, todos, cfg) {
     _modoPdf = !!cfg.pdf;
     const per = cfg.periodo;
@@ -1083,6 +1146,7 @@ const Dash = (() => {
     const blocos = [];
     blocos.push(`<div class="dz-top">${hero}<div class="dz-tiles n${nTiles}">${tiles.join('')}</div></div>`);
     blocos.push(ritmoCard(todos, interno));
+    blocos.push(vencColetaCard(ativos, interno));
     blocos.push(`<div class="dz-grid2">
       ${card(interno ? 'Processos ao longo do tempo' : 'Embarques ao longo do tempo', serie.passo === 'semana' ? 'Por semana, pela data de coleta' : 'Por dia, pela data de coleta', '<div class="dz-chart" data-dz-area></div>', 'span2')}
       ${card('Situação dos processos', 'Fase atual de cada processo do período', fases(lista))}
