@@ -1152,6 +1152,15 @@ body.has-dock{padding-bottom:150px;}
 .dz-delta.bom{color:var(--dz-good-tx);} .dz-delta.ruim{color:var(--dz-crit);} .dz-delta.neutro{color:var(--text3);font-weight:600;}
 .dz-card{background:var(--s1);border:1px solid var(--border);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow-sm);min-width:0;margin-bottom:14px;}
 .dz-card header{margin-bottom:14px;}
+[data-dr]{cursor:pointer;}
+.dz-hbar[data-dr]:hover .dz-hbar-k{text-decoration:underline;}
+.dz-stat[data-dr]:hover,.dz-hero[data-dr]:hover{border-color:var(--dz-c1);}
+.dz-leg li[data-dr]:hover span{text-decoration:underline;}
+.dz-dr-ov{position:fixed;inset:0;z-index:9999;background:rgba(8,10,16,.62);display:flex;align-items:center;justify-content:center;padding:18px;}
+.dz-dr-box{background:var(--s1);color:var(--text);border:1px solid var(--border);border-radius:16px;width:min(1000px,100%);max-height:88vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+.dz-dr-box header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;position:sticky;top:-18px;background:var(--s1);padding:4px 0 8px;z-index:1;}
+.dz-dr-box header h3{font-size:15px;font-weight:800;margin:0;}
+.dz-dr-box header h3 span{color:var(--text3);font-weight:600;}
 .dz-stat-btn{text-align:left;cursor:pointer;font:inherit;color:inherit;transition:border-color .15s,transform .1s;}
 .dz-stat-btn:hover{border-color:var(--dz-c1);}
 .dz-stat-btn.on{border-color:var(--dz-c1);box-shadow:0 0 0 2px var(--dz-area);}
@@ -14839,18 +14848,53 @@ const Dash = (() => {
   }
 
   // ── Métricas ───────────────────────────────────────────────────────
+  // ── Drill-down: qualquer número, barra ou fatia clicável abre a lista de processos com as datas ──
+  const DR = {}; let _drN = 0, _interno = false;
+  const drAttr = (titulo, procs) => { if (!procs || !procs.length) return ''; const id = 'dr' + (++_drN); DR[id] = { titulo, procs }; return ` data-dr="${id}" role="button" tabindex="0"`; };
+  function drMostrar(titulo, procs) {
+    esconderTip();
+    const ord = procs.slice().sort((a, b) => (dataRef(b) || '').localeCompare(dataRef(a) || ''));
+    const dif = p => { const c = paraData(dia10(p.dataColeta)), v = paraData(dia10(p.venc)); if (!c || !v) return '—'; const d = Math.round((c - v) / diaMs); return d === 0 ? 'no dia' : d < 0 ? `${-d} d antes` : `<b style="color:var(--dz-crit)">${d} d depois</b>`; };
+    const cols = [
+      ...(_interno ? [{ t: 'Cliente', f: p => esc(p.cliente) }] : []),
+      { t: 'Referência', f: p => `<b>${esc(p.ref || '—')}</b>` },
+      { t: 'Situação', f: pilulaFase },
+      { t: 'Rota', f: rota },
+      { t: 'Coleta', f: p => esc(dataBR(dia10(p.dataColeta)) || '—') },
+      { t: 'Entrega', f: p => esc(dataBR(dia10(p.dataEntrega)) || '—') },
+      { t: 'Vencimento', f: p => esc(dataBR(dia10(p.venc)) || '—') },
+      { t: 'Coleta × venc.', f: dif },
+    ];
+    const antigo = document.getElementById('dz-dr-ov'); if (antigo) antigo.remove();
+    const ov = document.createElement('div'); ov.id = 'dz-dr-ov'; ov.className = 'dz-dr-ov';
+    const lim = 500;
+    ov.innerHTML = `<div class="dz-dr-box" role="dialog" aria-modal="true"><header><h3>${esc(titulo)} <span>(${fmtInt(procs.length)})</span></h3><button type="button" class="btn btn-ghost btn-sm" data-x>Fechar ✕</button></header>
+      ${tabela(ord.slice(0, lim), cols, { vazio: 'Nenhum processo.' })}${ord.length > lim ? `<div class="dz-mais">Mostrando os ${lim} mais recentes de ${fmtInt(ord.length)} — use o filtro de período para afunilar.</div>` : ''}</div>`;
+    const fechar = () => { ov.remove(); document.removeEventListener('keydown', esc_); };
+    const esc_ = e => { if (e.key === 'Escape') fechar(); };
+    ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-x]')) fechar(); });
+    document.addEventListener('keydown', esc_);
+    document.body.appendChild(ov);
+  }
+  function drLigar(root) {
+    if (root._drLigado) return; root._drLigado = true;
+    const abrir = t => { const d = DR[t.getAttribute('data-dr')]; if (d) drMostrar(d.titulo, d.procs); };
+    root.addEventListener('click', e => { const t = e.target.closest('[data-dr]'); if (t && root.contains(t)) abrir(t); });
+    root.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-dr]')) { e.preventDefault(); abrir(e.target); } });
+  }
+
   function contar(lista, chave, top) {
     const m = new Map();
-    lista.forEach(p => { const k = (typeof chave === 'function' ? chave(p) : p[chave]) || '(não informado)'; m.set(k, (m.get(k) || 0) + 1); });
-    const arr = [...m.entries()].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
-    if (top && arr.length > top) { const resto = arr.slice(top - 1).reduce((s, x) => s + x.n, 0); return arr.slice(0, top - 1).concat([{ k: 'Outros', n: resto, outros: true }]); }
+    lista.forEach(p => { const k = (typeof chave === 'function' ? chave(p) : p[chave]) || '(não informado)'; if (!m.has(k)) m.set(k, []); m.get(k).push(p); });
+    const arr = [...m.entries()].map(([k, ps]) => ({ k, n: ps.length, ps })).sort((a, b) => b.n - a.n);
+    if (top && arr.length > top) { const resto = arr.slice(top - 1).reduce((s, x) => s + x.n, 0); return arr.slice(0, top - 1).concat([{ k: 'Outros', n: resto, outros: true, ps: arr.slice(top - 1).flatMap(x => x.ps) }]); }
     return arr;
   }
   function somar(lista, chave, fnChave, top) {
     const m = new Map();
-    lista.forEach(p => { const k = fnChave(p) || '(não informado)'; m.set(k, (m.get(k) || 0) + (p[chave] || 0)); });
-    const arr = [...m.entries()].map(([k, n]) => ({ k, n })).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
-    if (top && arr.length > top) { const resto = arr.slice(top - 1).reduce((s, x) => s + x.n, 0); return arr.slice(0, top - 1).concat([{ k: 'Outros', n: resto, outros: true }]); }
+    lista.forEach(p => { const k = fnChave(p) || '(não informado)'; if (!m.has(k)) m.set(k, { n: 0, ps: [] }); const g = m.get(k); g.n += (p[chave] || 0); g.ps.push(p); });
+    const arr = [...m.entries()].map(([k, g]) => ({ k, n: g.n, ps: g.ps })).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
+    if (top && arr.length > top) { const resto = arr.slice(top - 1).reduce((s, x) => s + x.n, 0); return arr.slice(0, top - 1).concat([{ k: 'Outros', n: resto, outros: true, ps: arr.slice(top - 1).flatMap(x => x.ps) }]); }
     return arr;
   }
   function metricas(lista) {
@@ -14886,8 +14930,8 @@ const Dash = (() => {
     const passo = dias <= 35 ? 'dia' : 'semana';
     const chave = d => { if (passo === 'dia') return iso(d); const x = new Date(d); const wd = (x.getDay() + 6) % 7; x.setDate(x.getDate() - wd); return iso(x); };
     const buckets = new Map();
-    for (let d = new Date(ini); d <= fim; d = new Date(d.getTime() + diaMs)) { const k = chave(d); if (!buckets.has(k)) buckets.set(k, { k, n: 0, entregues: 0, peso: 0 }); }
-    lista.forEach(p => { const d = paraData(dataRef(p)); if (!d) return; const b = buckets.get(chave(d)); if (b && fase(p) !== 'cancelado') { b.n++; b.peso += p.peso || 0; if (fase(p) === 'entregue') b.entregues++; } });
+    for (let d = new Date(ini); d <= fim; d = new Date(d.getTime() + diaMs)) { const k = chave(d); if (!buckets.has(k)) buckets.set(k, { k, n: 0, entregues: 0, peso: 0, ps: [] }); }
+    lista.forEach(p => { const d = paraData(dataRef(p)); if (!d) return; const b = buckets.get(chave(d)); if (b && fase(p) !== 'cancelado') { b.n++; b.ps.push(p); b.peso += p.peso || 0; if (fase(p) === 'entregue') b.entregues++; } });
     return { pontos: [...buckets.values()], passo };
   }
 
@@ -14935,8 +14979,8 @@ const Dash = (() => {
     const bom = (d > 0) === (bomSubir !== false);
     return `<span class="dz-delta ${bom ? 'bom' : 'ruim'}">${d > 0 ? '▲' : '▼'} ${fmtDec(Math.abs(d) * 100, 0)}% <span>vs período anterior</span></span>`;
   }
-  function stat(rotulo, valor, sub, extra) {
-    return `<div class="dz-stat"><div class="dz-stat-l">${esc(rotulo)}</div><div class="dz-stat-v">${valor}</div>${sub ? `<div class="dz-stat-s">${sub}</div>` : ''}${extra || ''}</div>`;
+  function stat(rotulo, valor, sub, extra, dr) {
+    return `<div class="dz-stat"${dr || ''}><div class="dz-stat-l">${esc(rotulo)}</div><div class="dz-stat-v">${valor}</div>${sub ? `<div class="dz-stat-s">${sub}</div>` : ''}${extra || ''}</div>`;
   }
   function card(titulo, sub, corpo, cls) {
     return `<section class="dz-card ${cls || ''}"><header><h3>${esc(titulo)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</header>${corpo}</section>`;
@@ -14984,6 +15028,8 @@ const Dash = (() => {
       mostrarTip(e, [{ v: titulo }, { v: fmtInt(p.n), r: 'processos', cor: 'var(--dz-c1)' }, { v: fmtInt(p.entregues), r: 'já entregues' }, { v: fmtPeso(p.peso), r: 'de carga' }]);
     };
     hit.addEventListener('pointermove', mover);
+    hit.style.cursor = 'pointer';
+    hit.addEventListener('click', e => { const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - ml) / ((W - ml - mr) / Math.max(1, pts.length - 1))))); const d = paraData(pts[i].k); drMostrar((serie.passo === 'semana' ? 'Semana de ' : '') + dataCurta(d) + ' ' + d.getFullYear(), pts[i].ps); });
     hit.addEventListener('pointerleave', () => { cross.style.display = 'none'; cd.style.display = 'none'; esconderTip(); });
   }
 
@@ -14998,7 +15044,7 @@ const Dash = (() => {
     const rodape = outros ? `<div class="dz-mais">+ ${fmt(outros.n)} ${esc(opts.unidade || '')} nos demais</div>` : '';
     const longo = itens.length > 10 && !_modoPdf;
     return `<div class="dz-hbars ${longo ? 'longo' : ''}">${itens.map(i => `
-      <div class="dz-hbar" ${tipAttr([{ v: i.k }, { v: fmt(i.n), r: opts.unidade || '' }, { v: fmtPct(i.n / total), r: 'do total' }])}>
+      <div class="dz-hbar" ${tipAttr([{ v: i.k }, { v: fmt(i.n), r: opts.unidade || '' }, { v: fmtPct(i.n / total), r: 'do total' }])}${drAttr(i.k, i.ps)}>
         <div class="dz-hbar-k" title="${esc(i.k)}">${esc(i.k)}</div>
         <div class="dz-hbar-t"><div class="dz-hbar-f ${i.outros ? 'outros' : ''}" style="width:${Math.max(1.5, i.n / max * 100).toFixed(1)}%;${opts.cor ? 'background:' + opts.cor : ''}"></div></div>
         <div class="dz-hbar-v">${fmt(i.n)}${opts.pct ? `<small>${fmtPct(i.n / total)}</small>` : ''}</div>
@@ -15010,8 +15056,8 @@ const Dash = (() => {
     if (!itens.length) return vazio();
     const total = itens.reduce((s, i) => s + i.n, 0) || 1;
     const cor = (i, j) => (cores && cores[i.k]) || (i.outros ? 'var(--dz-mute)' : CORES[j % CORES.length]);
-    return `<div class="dz-mix" role="img" aria-label="Distribuição">${itens.map((i, j) => `<div class="dz-mix-s" style="flex:${i.n};background:${cor(i, j)}" ${tipAttr([{ v: i.k }, { v: fmt(i.n), cor: cor(i, j) }, { v: fmtPct(i.n / total), r: 'do total' }])}></div>`).join('')}</div>
-      <ul class="dz-leg">${itens.map((i, j) => `<li><i style="background:${cor(i, j)}"></i><span>${esc(i.k)}</span><b>${fmtPct(i.n / total)}</b><em>${fmt(i.n)}</em></li>`).join('')}</ul>`;
+    return `<div class="dz-mix" role="img" aria-label="Distribuição">${itens.map((i, j) => `<div class="dz-mix-s" style="flex:${i.n};background:${cor(i, j)}"${drAttr(i.k, i.ps)} ${tipAttr([{ v: i.k }, { v: fmt(i.n), cor: cor(i, j) }, { v: fmtPct(i.n / total), r: 'do total' }])}></div>`).join('')}</div>
+      <ul class="dz-leg">${itens.map((i, j) => `<li${drAttr(i.k, i.ps)}><i style="background:${cor(i, j)}"></i><span>${esc(i.k)}</span><b>${fmtPct(i.n / total)}</b><em>${fmt(i.n)}</em></li>`).join('')}</ul>`;
   }
   function dist(itens, un) {
     if (itens.length <= 5) return mix(itens, n => fmtInt(n) + ' ' + un);
@@ -15024,19 +15070,19 @@ const Dash = (() => {
     const pesoDe = k => lista.filter(p => ((p.categoria || '').trim() || '(não informado)') === k).reduce((s, p) => s + (p.peso || 0), 0);
     const max = Math.max(...itens.map(i => i.n)) || 1;
     return `<div class="dz-hbars">${itens.map(i => { const pk = pesoDe(i.k); return `
-      <div class="dz-hbar dz-cat" ${tipAttr([{ v: i.k }, { v: fmtInt(i.n), r: un }, { v: fmtPct(i.n / total), r: 'do total' }, { v: fmtPeso(pk), r: 'de carga' }])}>
+      <div class="dz-hbar dz-cat" ${tipAttr([{ v: i.k }, { v: fmtInt(i.n), r: un }, { v: fmtPct(i.n / total), r: 'do total' }, { v: fmtPeso(pk), r: 'de carga' }])}${drAttr(i.k, i.ps)}>
         <div class="dz-hbar-k" title="${esc(i.k)}"><b>${esc(i.k)}</b><span>${fmtPeso(pk)}</span></div>
         <div class="dz-hbar-t"><div class="dz-hbar-f" style="width:${Math.max(1.5, i.n / max * 100).toFixed(1)}%"></div></div>
         <div class="dz-hbar-v">${fmtInt(i.n)}<small>${fmtPct(i.n / total)}</small></div>
       </div>`; }).join('')}</div>`;
   }
   // Medidor de SLA com meta
-  function medidor(p, meta, rotulo, detalhe) {
+  function medidor(p, meta, rotulo, detalhe, dr) {
     if (p == null) return `<div class="dz-meter"><div class="dz-meter-top"><span>${esc(rotulo)}</span><b>—</b></div><div class="dz-vazio" style="padding:6px 0;">Sem medições no período</div></div>`;
     const estado = p >= meta ? 'bom' : p >= meta - 0.1 ? 'atencao' : 'critico';
     const icone = estado === 'bom' ? '✓' : estado === 'atencao' ? '!' : '✕';
     const txtEstado = estado === 'bom' ? 'Na meta' : estado === 'atencao' ? 'Perto da meta' : 'Abaixo da meta';
-    return `<div class="dz-meter ${estado}" ${tipAttr([{ v: rotulo }, { v: fmtPct(p), r: 'dentro do prazo' }, { v: fmtPct(meta), r: 'meta' }])}>
+    return `<div class="dz-meter ${estado}" ${tipAttr([{ v: rotulo }, { v: fmtPct(p), r: 'dentro do prazo' }, { v: fmtPct(meta), r: 'meta' }])}${dr || ''}>
       <div class="dz-meter-top"><span>${esc(rotulo)}</span><b>${fmtPct(p)}</b></div>
       <div class="dz-meter-t"><div class="dz-meter-f" style="width:${(p * 100).toFixed(1)}%"></div><div class="dz-meter-meta" style="left:${meta * 100}%"></div></div>
       <div class="dz-meter-s"><span class="dz-status ${estado}"><i>${icone}</i>${txtEstado}</span><span>${esc(detalhe || '')} · meta ${fmtPct(meta)}</span></div>
@@ -15046,7 +15092,7 @@ const Dash = (() => {
   function fases(lista) {
     const c = new Map(FASES.map(f => [f.id, 0]));
     lista.forEach(p => c.set(fase(p), c.get(fase(p)) + 1));
-    const itens = FASES.map(f => ({ k: f.rotulo, n: c.get(f.id), id: f.id })).filter(i => i.n);
+    const itens = FASES.map(f => ({ k: f.rotulo, n: c.get(f.id), id: f.id, ps: lista.filter(p => fase(p) === f.id) })).filter(i => i.n);
     const cores = {}; FASES.forEach(f => { cores[f.rotulo] = f.cor; });
     return mix(itens, n => fmtInt(n) + ' proc.', cores);
   }
@@ -15304,7 +15350,7 @@ const Dash = (() => {
   }
   function slaRegiao(lista, tipo, meta) {
     const hj = new Date(); const hoje = new Date(hj.getFullYear(), hj.getMonth(), hj.getDate());
-    const g = new Map(); const todos = [];
+    const g = new Map(); const gp = new Map(); const todos = [];
     lista.forEach(p => {
       // coleta: liberação (data+hora) → DATA COLETA + HORA COLETA (AD/AE)
       // entrega: DATA COLETA + HORA COLETA → DATA ENTREGA + JANELA DE DESCARGA
@@ -15314,10 +15360,10 @@ const Dash = (() => {
       const dias = horasOp(a, b); // horas operacionais
       const uf = ufDe(p.destino || p.localEntrega) || '—';
       if (!g.has(uf)) g.set(uf, []);
-      g.get(uf).push(dias); todos.push(dias);
+      g.get(uf).push(dias); todos.push(dias); if (!gp.has(uf)) gp.set(uf, []); gp.get(uf).push(p);
     });
     const med = arr => { const x = arr.slice().sort((a, b) => a - b); return x[Math.floor(x.length / 2)]; };
-    const linhas = [...g.entries()].map(([uf, arr]) => ({ uf, n: arr.length, ok: arr.filter(d => d <= meta).length / arr.length, med: med(arr) }))
+    const linhas = [...g.entries()].map(([uf, arr]) => ({ uf, n: arr.length, ok: arr.filter(d => d <= meta).length / arr.length, med: med(arr), ps: gp.get(uf) }))
       .sort((a, b) => b.n - a.n);
     return { linhas, n: todos.length, ok: todos.length ? todos.filter(d => d <= meta).length / todos.length : null, med: todos.length ? med(todos) : null };
   }
@@ -15334,7 +15380,7 @@ const Dash = (() => {
     const ico = { bom: '✓', atencao: '!', critico: '✕' };
     const e0 = est(r.ok);
     const linhas = r.linhas.map(l => { const e = est(l.ok); const nome = l.uf === '—' ? 'Não identificado' : `${l.uf} · ${UF_NOME[l.uf]}`; return `
-      <div class="dz-sla-l dz-meter ${e}" ${tipAttr([{ v: nome }, { v: fmtPct(l.ok), r: 'no prazo' }, { v: fmtInt(l.n), r: 'processos medidos' }, { v: dia(l.med), r: 'mediana' }])}>
+      <div class="dz-sla-l dz-meter ${e}" ${tipAttr([{ v: nome }, { v: fmtPct(l.ok), r: 'no prazo' }, { v: fmtInt(l.n), r: 'processos medidos' }, { v: dia(l.med), r: 'mediana' }])}${drAttr(nome, l.ps)}>
         <div class="dz-sla-k"><b>${esc(nome)}</b><span>${fmtInt(l.n)} proc. · mediana ${dia(l.med)}</span></div>
         <div class="dz-meter-t"><div class="dz-meter-f" style="width:${(l.ok * 100).toFixed(1)}%"></div><div class="dz-meter-meta" style="left:${ALVO * 100}%"></div></div>
         <div class="dz-sla-v"><span class="dz-status ${e}"><i>${ico[e]}</i></span>${fmtPct(l.ok)}</div>
@@ -15493,7 +15539,7 @@ const Dash = (() => {
 
 
   function render(el, todos, cfg) {
-    _modoPdf = !!cfg.pdf;
+    _modoPdf = !!cfg.pdf; Object.keys(DR).forEach(k => delete DR[k]); _interno = cfg.modo === 'interno';
     const per = cfg.periodo;
     const lista = noPeriodo(todos, per);
     const ant = periodoAnterior(per); const listaAnt = ant ? noPeriodo(todos, ant) : null;
@@ -15504,22 +15550,22 @@ const Dash = (() => {
     const mostraSla = interno || (cfg.opcoes && cfg.opcoes.sla);
     const txtPer = per.de ? `${dataBR(iso(per.de))} a ${dataBR(iso(per.ate))}` : 'Todo o histórico';
 
-    const hero = `<div class="dz-hero">
+    const hero = `<div class="dz-hero"${drAttr('Processos do período', ativos)}>
       <div class="dz-hero-l">${interno ? 'Processos no período' : 'Embarques no período'}</div>
       <div class="dz-hero-v">${fmtInt(m.total)}</div>
       <div class="dz-hero-s">${delta(m.total, ma.total, true)}<span class="dz-per">${esc(txtPer)}</span></div>
       <div class="dz-hero-split">
-        <div><b>${fmtInt(m.andamento)}</b><span>em andamento</span></div>
-        <div><b>${fmtInt(m.transito)}</b><span>em trânsito agora</span></div>
-        <div><b>${fmtInt(m.entregues)}</b><span>entregues</span></div>
+        <div${drAttr('Em andamento', ativos.filter(p => fase(p) !== 'entregue'))}><b>${fmtInt(m.andamento)}</b><span>em andamento</span></div>
+        <div${drAttr('Em trânsito agora', ativos.filter(p => fase(p) === 'transito'))}><b>${fmtInt(m.transito)}</b><span>em trânsito agora</span></div>
+        <div${drAttr('Entregues', ativos.filter(p => fase(p) === 'entregue'))}><b>${fmtInt(m.entregues)}</b><span>entregues</span></div>
       </div></div>`;
     const tiles = [
-      stat('Carga movimentada', fmtPeso(m.peso), `${fmtInt(m.volumes)} volumes`, delta(m.peso, ma.peso, true)),
-      stat('Valor de mercadoria', m.nf ? fmtBRL(m.nf) : '—', 'soma das NFs transportadas', delta(m.nf, ma.nf, true)),
-      stat('Tempo porta a porta', m.leadMed == null ? '—' : (m.leadMed < 1 ? 'mesmo dia' : fmtDec(m.leadMed, 0) + (m.leadMed >= 2 ? ' dias' : ' dia')), 'mediana entre coleta e entrega'),
-      mostraSla ? stat('1ª resposta', fmtHoras(m.h1med), 'tempo mediano após a solicitação') : '',
-      interno ? stat('Clientes atendidos', fmtInt(m.clientes), `${fmtInt(m.cancelados)} processo(s) cancelado(s)`) : '',
-      interno ? stat('Custo de frete (terceiros)', m.comCusto ? fmtBRL(m.custo) : '—', m.comCusto ? `média ${fmtBRL(m.custo / m.comCusto)} por processo` : 'sem valores no período', delta(m.custo, ma.custo, false)) : '',
+      stat('Carga movimentada', fmtPeso(m.peso), `${fmtInt(m.volumes)} volumes`, delta(m.peso, ma.peso, true), drAttr('Carga movimentada', ativos.filter(p => p.peso > 0))),
+      stat('Valor de mercadoria', m.nf ? fmtBRL(m.nf) : '—', 'soma das NFs transportadas', delta(m.nf, ma.nf, true), drAttr('Valor de mercadoria (NFs)', ativos.filter(p => p.nfValor > 0))),
+      stat('Tempo porta a porta', m.leadMed == null ? '—' : (m.leadMed < 1 ? 'mesmo dia' : fmtDec(m.leadMed, 0) + (m.leadMed >= 2 ? ' dias' : ' dia')), 'mediana entre coleta e entrega', '', drAttr('Processos com coleta e entrega', ativos.filter(p => p.dataColeta && p.dataEntrega))),
+      mostraSla ? stat('1ª resposta', fmtHoras(m.h1med), 'tempo mediano após a solicitação', '', drAttr('Processos com 1ª resposta medida', ativos.filter(p => typeof p.h1 === 'number'))) : '',
+      interno ? stat('Clientes atendidos', fmtInt(m.clientes), `${fmtInt(m.cancelados)} processo(s) cancelado(s)`, '', drAttr('Processos do período', ativos)) : '',
+      interno ? stat('Custo de frete (terceiros)', m.comCusto ? fmtBRL(m.custo) : '—', m.comCusto ? `média ${fmtBRL(m.custo / m.comCusto)} por processo` : 'sem valores no período', delta(m.custo, ma.custo, false), drAttr('Processos com custo de frete', ativos.filter(p => p.custo > 0))) : '',
     ].filter(Boolean);
     const nTiles = tiles.length;
 
@@ -15533,8 +15579,8 @@ const Dash = (() => {
     </div>`);
     if (mostraSla) {
       blocos.push(card('Nível de serviço', 'Percentual de processos atendidos dentro do prazo combinado', `<div class="dz-meters">
-        ${medidor(m.sla1, 0.9, '1ª resposta no prazo', `${fmtInt(m.sla1n)} medições · mediana ${fmtHoras(m.h1med)}`)}
-        ${medidor(m.slaProg, 0.9, 'Programação no prazo', `${fmtInt(m.slaProgn)} medições`)}
+        ${medidor(m.sla1, 0.9, '1ª resposta no prazo', `${fmtInt(m.sla1n)} medições · mediana ${fmtHoras(m.h1med)}`, drAttr('1ª resposta medida', ativos.filter(p => p.ok1 === true || p.ok1 === false)))}
+        ${medidor(m.slaProg, 0.9, 'Programação no prazo', `${fmtInt(m.slaProgn)} medições`, drAttr('Programação medida', ativos.filter(p => p.okProg === true || p.okProg === false)))}
       </div>`));
       { const ct = contratoCard(lista); if (ct) blocos.push(ct); }
       blocos.push(`<div class="dz-grid2 dz-grid-sla">${slaCard(ativos, 'coleta', cfg, interno)}${slaCard(ativos, 'entrega', cfg, interno)}</div>`);
@@ -15552,7 +15598,7 @@ const Dash = (() => {
       </div>`);
       const slaEquipe = contar(ativos.filter(p => p.equipe), 'equipe').filter(x => !x.outros).map(x => {
         const g = ativos.filter(p => (p.equipe || '(não informado)') === x.k && (p.ok1 === true || p.ok1 === false));
-        return { k: x.k, n: g.length ? g.filter(p => p.ok1).length / g.length : 0, qtd: x.n, med: g.length };
+        return { k: x.k, n: g.length ? g.filter(p => p.ok1).length / g.length : 0, qtd: x.n, med: g.length, ps: g };
       }).filter(x => x.med);
       blocos.push(`<div class="dz-grid3">
         ${card('SLA de 1ª resposta por equipe', '% dentro do prazo', barrasH(slaEquipe.sort((a, b) => b.n - a.n), fmtPct, { unidade: 'no prazo', total: 1 }))}
@@ -15586,6 +15632,7 @@ const Dash = (() => {
       blocos.push(card(`Entregues (${fmtInt(entregues.length)})`, 'Do mais recente para o mais antigo', tabela(entregues, cols)));
     }
     el.innerHTML = blocos.join('');
+    drLigar(el);
     const alvoArea = el.querySelector('[data-dz-area]');
     if (alvoArea) area(alvoArea, serie, { aria: 'Processos ao longo do tempo' });
     mzMontar(el);
