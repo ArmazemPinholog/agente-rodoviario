@@ -10638,6 +10638,7 @@ const REL_SETORES = [
         { campo:'localColeta', cabecalho:'LOCAL\nCOLETA', label:'Local de Coleta', tipo:'text' },
         { campo:'dataCarregamento', cabecalho:'DATA COLETA', label:'Data Coleta', tipo:'date' },
         { campo:'horaColeta', cabecalho:'HORA\nCOLETA', label:'Hora Coleta', tipo:'time' },
+        { campo:'vencimentoArmazenagem', cabecalho:'VENCIMENTO DE ARMAZENAGEM', label:'Vencimento da Armazenagem', tipo:'date' },
       ]},
       { titulo: '🏁 Entrega', campos: [
         { campo:'destino', cabecalho:'DESTINO', label:'Destino', tipo:'text' },
@@ -11720,6 +11721,8 @@ async function relSalvarEdicaoOuNovo(opts) {
     const original = relEdtOriginais[c] || '';
     if (v !== original) campos[c] = v;
   });
+  // Vencimento da armazenagem: o Apps Script reconhece a coluna pelo cabeçalho normalizado
+  if ('vencimentoArmazenagem' in campos) { campos['vencimento de armazenagem'] = campos.vencimentoArmazenagem; delete campos.vencimentoArmazenagem; }
 
   // Gatilho Terceiro → GR (pedido do cliente, 29/08/2026): "Ao indicar o
   // motorista, o sistema DEVE mudar o setor para Gerenciamento de Risco
