@@ -2053,6 +2053,9 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 .fu-a{display:inline-flex;gap:4px;align-items:center;background:var(--s3);border-radius:999px;padding:4px 10px;font-size:11.5px;margin:8px 6px 0 0;color:var(--text2);}
 .fu-prev{background:#fff;color:#222;border-radius:14px;border:1px solid var(--border);padding:20px;min-height:260px;overflow-wrap:anywhere;}
 .fu-ass{margin-top:16px;padding-top:10px;border-top:1px dashed #ccc;font:11px Arial,sans-serif;color:#777;}
+.fu-hist{margin-top:12px;font:11px Arial,sans-serif;color:#777;}
+.fu-hist summary{cursor:pointer;}.fu-hist small{display:block;margin:8px 0;}
+.fu-hist pre{margin:0;padding-left:10px;border-left:2px solid #ccc;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 Arial,sans-serif;max-height:260px;overflow:auto;}
 @media(max-width:860px){.gm-grid{grid-template-columns:minmax(0,1fr);}.gm-lista{max-height:46vh;}.gm-papeis label{grid-template-columns:1fr;gap:3px;}.fu-lin{grid-template-columns:1fr 92px 30px;}.fu-lin input[type=text]{grid-column:1/-1;order:5;}}
 </style>
 
@@ -19383,19 +19386,23 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       proprio = paraTexto(c);
     }
     proprio = semCitacao(proprio);
-    const de = cab('from');
-    return { id: m.id, th: m.threadId, ms: +m.internalDate, assunto: cab('subject'), deEmail: enderecos(de)[0] || '', de: de.replace(/<.*>/, '').replace(/"/g, '').trim() || de,
+    // quem escreveu de verdade: mensagem que passa por um grupo chega como "marcelo via Rodoviário Elite"
+    const de = cab('from'), orig = enderecos(cab('x-original-from'))[0] || enderecos(cab('x-original-sender'))[0] || '';
+    const nome = de.replace(/<.*>/, '').replace(/["']/g, '').trim(), via = / (via|por) /i.test(nome);
+    return { id: m.id, th: m.threadId, ms: +m.internalDate, assunto: cab('subject'), deEmail: orig || (via && enderecos(cab('reply-to'))[0]) || enderecos(de)[0] || '', de: nome.replace(/ (via|por) .*$/i, '') || de, via,
       para: enderecos(cab('to')), cc: enderecos(cab('cc')), msgId: cab('message-id'), refs: cab('references'), proprio, tudo, doc, anexos };
   }
 
   // ── Linhas "01/12 - 16:00 - Coleta agendada…" ────────────────────
   const EV = /^\W*(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s*(?:[-–—]|às|as)?\s*(\d{1,2})\s*(?::|h)\s*(\d{2})?\s*(?:h(?:rs?)?)?\s*[-–—:]\s*(\S.*)$/i;
+  const EV0 = /^\W*(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s*[-–—:]\s*((?:coleta|previs|chegada|entrega|ve[ií]culo|sa[ií]da|carregamento|descarga)\S*.*)$/i; // "16/12 - Coleta agendada…" (sem hora)
   function eventos(msg, alvo) {
     let vale = true; const r = [];
     msg.proprio.split('\n').forEach(l => {
       const t = l.replace(/\*/g, '').trim(); if (!t) return;
       const m = EV.exec(t);
       if (m) { const data = lerData(m[1], msg.ms); if (vale && data && +m[2] < 24) r.push({ data, hora: String(m[2]).padStart(2, '0') + ':' + (m[3] || '00'), txt: m[4].trim() }); return; }
+      const z = EV0.exec(t); if (z) { const data = lerData(z[1], msg.ms); if (vale && data) r.push({ data, hora: '', txt: z[2].trim() }); return; }
       const rs = t.match(REF); // título com a(s) referência(s): as linhas de baixo são só dela(s)
       if (rs && !t.replace(REF, '').replace(/[\s\-–,;:e|\/]/gi, '')) vale = rs.some(x => alvo.includes(norm(x)));
     });
@@ -19421,12 +19428,25 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     }
     return '';
   }
-  const FORA = /cotacao|quotation|faturar|faturamento|agradecemos|formulario|automatic/;
+  // ── Aviso de liberação (despachante/parceiro diz que a carga está apta) ──
+  const LIB = /\bliberad[oa]s?\b|\bliberamos\b|\bliberacao (ok|concluida|efetuada|realizada|finalizada|feita|autorizada)\b|\b(apt[oa]s?|pront[oa]s?|disponive(l|is)|autorizad[oa]s?) (para|p\/|pra) (o |a )?(carregamento|carregar|coleta|coletar|retirada|retirar|transporte)\b|\b(pode|podem|podera) (seguir|prosseguir|carregar|coletar|retirar|programar|agendar|ser (carregad|coletad|retirad)[oa]s?)\b/;
+  const NAOLIB = /\bnao\b|aguard|assim que|\bapos\b|quando|\bcaso (seja|esteja|for)\b|previsao|\bsera\b|\bserao\b|\bfalta\b|pendente|\bainda\b|\bse (for|estiver|ja)\b|\bantes\b|\bate (ser|estar)\b|\bag\.? lib/;
+  function avisoLiberacao(msg, alvo) { // 2 = frase clara · 1 = só o STATUS "LIBERADO" da tabela · 0 = não é
+    const doRef = t => { const rs = t.match(REF); return !rs || rs.some(x => alvo.includes(norm(x))); };
+    const frases = msg.proprio.split(/\n{2,}|(?<=[.!;])\s+|\n(?=\S)/).map(x => x.trim()).filter(x => x && !x.includes('\t'));
+    if (frases.some(x => { const s = sa(x); const m = LIB.exec(s); return m && !NAOLIB.test(s.slice(Math.max(0, m.index - 45), m.index)) && !/\?\s*$/.test(x) && doRef(x); })) return 2;
+    if (msg.doc) for (const t of msg.doc.querySelectorAll('table')) {
+      if (t.closest('.gmail_quote,blockquote')) continue;
+      for (const tr of t.rows) { const c = [...tr.cells].map(x => x.textContent.trim()); if (c.length > 2 && alvo.some(a => norm(c.join(' ')).includes(a)) && c.some(x => /^(processo |carga )?liberad[oa]$/.test(sa(x)))) return 1; }
+    }
+    return 0;
+  }
+  const FORA = /cotacao|quotation|proposta|faturar|faturamento|agradecemos|formulario|automatic/;
   const PEDIDO = /seguir com a coleta|(programar|agendar|realizar|efetuar) (a |o )?(coleta|carregamento|transporte)|favor coletar|liberad[oa] para (coleta|carregamento|retirada)|(siga|seguir|seguimos) com (esse|este|o|a) (caso|processo|transporte)/;
   const CARGO = /^.{0,40}(assistente|analista|especialista|supervisor|coordenador|gerente|auxiliar).{0,30}(transporte|rodoviari)/m;
   function ehEquipe(m) {
     const dom = eu.split('@')[1];
-    return m.deEmail === eu || (m.deEmail.endsWith('@' + dom) && (/^rodoviario/.test(m.deEmail) || CARGO.test(sa(m.proprio))));
+    return m.deEmail === eu || (m.deEmail.endsWith('@' + dom) && CARGO.test(sa(m.proprio)));
   }
   function analisar(msgs, ref) {
     const alvo = refsDe(ref).map(norm); msgs.sort((a, b) => a.ms - b.ms);
@@ -19440,8 +19460,10 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const rec = antes.find(m => /coleta/.test(sa(m.assunto)) || /solicitacao de coleta/.test(sa(m.proprio))) || antes.find(m => PEDIDO.test(sa(m.proprio)))
       || antes.find(m => time.some(t => t.th === m.th && t.ms > m.ms)) || antes[0] || null;
     const depois = rec ? time.filter(m => m.ms >= rec.ms) : time;
-    const r1 = depois[0] || null;
-    const r2 = (r1 && depois.find(m => m.ms > r1.ms && (!prog || m.ms <= prog.ms))) || (prog && r1 && prog.ms >= r1.ms ? prog : null);
+    const r1 = (rec && depois.find(m => m.th === rec.th)) || depois[0] || null; // alguém do time respondeu o pedido
+    // 2ª resposta = quando o despachante/parceiro avisa que a carga está apta para carregar
+    const avisos = uteis.filter(m => !m.equipe && rec && m.ms >= rec.ms).map(m => [m, avisoLiberacao(m, alvo)]);
+    const r2 = (avisos.find(x => x[1] === 2) || avisos.filter(x => x[0] !== rec).find(x => x[1] === 1) || avisos.find(x => x[1] === 1) || [null])[0];
     let venc = '', vMsg = null;
     for (const cit of [false, true]) { for (const m of msgs) { const d = vencimento(m, alvo, cit); if (d) { venc = d; vMsg = m; } } if (venc) break; }
     const ult = progs.filter(m => m.ev.length).pop() || null;
@@ -19458,7 +19480,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
 
   // ── Tela "Ler e-mails" ───────────────────────────────────────────
-  const PAPEIS = [['rec', 'Recebimento', 'dataRecebimento', 'horaRecebimento'], ['r1', '1ª resposta', 'data1Resposta', 'hora1Resposta'], ['r2', '2ª resposta (liberação)', 'dataLiberacao', 'horaLiberacao'], ['prog', 'Programação', 'dataProgramacao', 'horaProgramacao']];
+  const PAPEIS = [['rec', 'Recebimento', 'dataRecebimento', 'horaRecebimento'], ['r1', '1ª resposta', 'data1Resposta', 'hora1Resposta'], ['r2', '2ª resposta (aviso de liberação)', 'dataLiberacao', 'horaLiberacao'], ['prog', 'Programação', 'dataProgramacao', 'horaProgramacao']];
   function valorAtual(campo) {
     if ($('modal-rel-editar').style.display === 'flex' && campo in relEdtRascunho) return String(relEdtRascunho[campo] || '');
     const d = v2CampoDef(campo); return cx.r && d ? String(v2Val(cx.r, d.cabecalho) || '') : '';
@@ -19504,6 +19526,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const t1 = tempo(P.rec, P.r1), t2 = tempo(P.r2, P.prog);
     $('gm-prop').innerHTML = `<div class="gm-papeis"><b>Qual mensagem é cada etapa?</b><small>Já marquei as prováveis. Se alguma estiver errada, troque aqui.</small>
         ${PAPEIS.map(([k, t]) => `<label><span>${t}</span><select data-papel="${k}">${opc(k)}</select></label>`).join('')}
+        ${!P.r2 ? '<div class="gm-tempos">⏳ Ainda não achei o aviso de liberação do despachante ou parceiro.</div>' : ''}
         ${t1 || t2 ? `<div class="gm-tempos">${t1 ? `1ª resposta em <b>${t1}</b>` : ''}${t1 && t2 ? ' · ' : ''}${t2 ? `programação <b>${t2}</b> após a liberação` : ''}</div>` : ''}</div>
       <div id="gm-tab"></div>`;
     $('gm-prop').querySelectorAll('[data-papel]').forEach(s => s.onchange = () => { P[s.dataset.papel] = s.value === '' ? null : a.msgs[+s.value]; pintar(); });
@@ -19519,10 +19542,10 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     else if (/^\d{4}-/.test(dc)) add('vencimentoArmazenagem', dc, 'não está no e-mail — usei a data da coleta', { alerta: /valmet/i.test((cx.r && cx.r.cliente) || '') ? 1 : 2 });
     PAPEIS.forEach(([k, , d, h]) => { const m = a.papeis[k]; if (m) { add(d, diaDe(m.ms), por(m)); add(h, horaDe(m.ms) + ':00', por(m)); } });
     const fe = a.evMsg ? 'programação de ' + por(a.evMsg) : '';
-    if (col) { add('dataCarregamento', col.data, fe); add('horaColeta', col.hora + ':00', fe); }
+    if (col) { add('dataCarregamento', col.data, fe); if (col.hora) add('horaColeta', col.hora + ':00', fe); }
     if (ent || prev) add('dataDescarga', (ent || prev).data, fe);
     if (prev) add('janelaDescarga', prev.hora, fe);
-    if (che) add('horarioChegadaCliente', che.hora + ':00', fe);
+    if (che && che.hora) add('horarioChegadaCliente', che.hora + ':00', fe);
     return P;
   }
   const minutos = h => { const m = /^(\d\d):(\d\d)$/.exec(h); return m ? m[1] * 60 + +m[2] : NaN; };
@@ -19643,9 +19666,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const box = $('fu-conv');
     if (ult) {
       $('fu-ass').value = /^\s*re:/i.test(ult.assunto) ? ult.assunto : 'Re: ' + ult.assunto;
-      box.innerHTML = `<span>↩ Vai <b>responder na conversa</b> “${H(ult.assunto)}” (última em ${br(diaDe(ult.ms))} ${horaDe(ult.ms)}).</span><button class="btn btn-ghost btn-sm" style="width:auto;">Mandar como e-mail novo</button>
+      box.innerHTML = `<span>↩ Vai <b>responder a todos na conversa</b> “${H(ult.assunto)}” (última em ${br(diaDe(ult.ms))} ${horaDe(ult.ms)}).</span><button class="btn btn-ghost btn-sm" style="width:auto;">Mandar como e-mail novo</button>
         ${outras.length ? `<div class="gm-atencao">Essa conversa também trata de ${outras.length} outra(s) referência(s): ${H(ult.assunto.match(REF).filter(x => !minhas.includes(norm(x))).join(', '))}.</div>` : ''}`;
-      box.querySelector('button').onclick = () => { fu.resp = null; $('fu-ass').value = assuntoNovo(); box.innerHTML = '<span>Vai como <b>e-mail novo</b>.</span>'; soltarConfirma(); };
+      box.querySelector('button').onclick = () => { fu.resp = null; $('fu-ass').value = assuntoNovo(); box.innerHTML = '<span>Vai como <b>e-mail novo</b>, sem o histórico.</span>'; previa(); };
     } else box.innerHTML = '<span>Ainda não existe conversa de programação: vai como <b>e-mail novo</b>, separado da solicitação.</span>';
     desenhar();
   }
@@ -19669,7 +19692,18 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222">${saudacao()},<br><br>Segue programação do transporte rodoviário:<br><br>${fu.refs.map(r => `<b>${H(r)}</b>`).join('<br>')}<br><br>${L.map((l, i) => i === dst ? `<b style="background-color:#ffff00">${H(linhaTxt(l))}</b>` : H(linhaTxt(l))).join('<br>')}${fu.obs.trim() ? '<br><br>' + H(fu.obs.trim()).replace(/\n/g, '<br>') : ''}${fu.fim ? '<br><br><b>Transporte finalizado.</b>' : ''}<br><br>Obrigado.</div>`;
   }
   const corpoTxt = () => paraTexto(new DOMParser().parseFromString(corpoHtml(), 'text/html').body);
-  function previa() { $('fu-prev').innerHTML = corpoHtml() + '<div class="fu-ass">+ sua assinatura do Gmail</div>'; soltarConfirma(); }
+  // histórico igual ao "Responder a todos" do Gmail: a última mensagem citada (que já traz as anteriores)
+  const citadoPor = m => `Em ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(m.ms))} às ${horaDe(m.ms)}, ${m.de} <${m.deEmail}> escreveu:`;
+  function historicoHtml(m) {
+    if (!m) return '';
+    let h;
+    if (m.doc) { const c = m.doc.body.cloneNode(true); c.querySelectorAll('script,style,img[src^="cid:"]').forEach(x => x.remove()); h = c.innerHTML; } else h = H(m.tudo).replace(/\n/g, '<br>');
+    return `<br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${H(citadoPor(m))}<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">${h}</blockquote></div>`;
+  }
+  function previa() {
+    $('fu-prev').innerHTML = corpoHtml() + '<div class="fu-ass">+ sua assinatura do Gmail</div>' + (fu.resp ? `<details class="fu-hist"><summary>••• Histórico da conversa (vai junto)</summary><small>${H(citadoPor(fu.resp))}</small><pre>${H(fu.resp.tudo.slice(0, 6000))}</pre></details>` : '');
+    soltarConfirma();
+  }
   function soltarConfirma() { const b = $('fu-env'); if (b && !b.disabled) { b.dataset.ok = ''; b.textContent = '📨 Enviar'; $('fu-msg').textContent = ''; } }
   async function copiar() {
     try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([corpoHtml()], { type: 'text/html' }), 'text/plain': new Blob([corpoTxt()], { type: 'text/plain' }) })]); toastMsg('⧉ Copiado com a formatação — é só colar no e-mail.'); }
@@ -19704,7 +19738,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     try {
       await token(true);
       if (assinatura === null) { try { const s = (await api('settings/sendAs')).sendAs || []; assinatura = (s.find(x => x.isDefault) || s[0] || {}).signature || ''; } catch (e) { assinatura = null; } }
-      const raw = await mime(meu, para, cc, ass, html + (assinatura ? '<br>' + assinatura : ''));
+      const raw = await mime(meu, para, cc, ass, html + (assinatura ? '<br>' + assinatura : '') + historicoHtml(meu.resp));
       const meta = meu.resp ? { threadId: meu.resp.th } : {};
       if (raw.length < 3e6) await api('messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ raw: btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }, meta)) }, true);
       else { const l = 'arup' + Date.now(); await api('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + l }, body: `--${l}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${l}\r\nContent-Type: message/rfc822\r\n\r\n${raw}\r\n--${l}--` }, true); }
