@@ -12114,6 +12114,7 @@ function relChamarGasViaFormulario(url, body) {
     // (relBuscar) pra mostrar a realidade, então mesmo numa falha rara
     // isso fica visível pro usuário.
     function fecharPopupComSeguranca() {
+      if (window.gasManterJanela) return; // gravação em série: a mesma janelinha serve para todos
       try { if (popup && !popup.closed) popup.close(); } catch (errFechar) { /* cross-origin às vezes nem deixa checar .closed — ignora e segue */ }
     }
     function finalizar(valor) {
@@ -20290,7 +20291,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   window.gmAbrir = function (ref, op) {
     const m = v2GarantirModal('modal-gm-ab', 1160), regs = (op || {}).regs; m.style.zIndex = '10012'; if (ab && ab.criando) { m.style.display = 'flex'; return; } ab = null;
     m.firstElementChild.innerHTML = `
-      <div class="v2-mh"><div><h3>${regs ? '📁 Pasta da carga' : '🚀 Abrir processo pela referência'}</h3><p>${regs ? 'Junto numa pasta só os processos que vão carregar juntos. Clientes diferentes ficam cada um na sua pasta.' : 'Pego os anexos no seu e-mail, monto a pasta no Drive no padrão da equipe, leio os documentos e preencho o processo. Você confere antes de criar.'}</p></div><button class="v2-x" id="ab-x">✕</button></div>
+      <div class="v2-mh"><div><h3>${regs ? '📁 Pasta da carga' : '🚀 Abrir processo pela referência'}</h3><p>${regs ? 'Junto numa pasta só os processos que vão carregar juntos. Clientes diferentes ficam cada um na sua pasta.' : 'Pego os anexos no seu e-mail, monto a pasta no Drive no padrão da equipe, leio os documentos e preencho o processo. Com uma referência, você confere no formulário; com várias, abro todas de uma vez.'}</p></div><button class="v2-x" id="ab-x">✕</button></div>
       <div class="v2-sec-h"><input type="text" id="ab-in" value="${H(ref || '')}" placeholder="EST0790/26 (vários: separe com vírgula)" aria-label="Referência do processo" style="flex:1;min-width:220px;height:38px;"><button class="btn btn-primary btn-sm" id="ab-ir" style="width:auto;">🔎 Buscar</button></div>
       <div id="ab-corpo"></div>`;
     const buscarAb = () => buscarRefs(regs);
@@ -20357,6 +20358,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         ${it.semIA ? `<p>⚠️ ${it.semIA} documento(s) em PDF não foram lidos: falta a chave do Gemini. <a href="#" data-ia>Configurar</a></p>` : ''}
         ${errs.length ? `<p>⚠️ Não consegui ler: ${H(errs.map(a => a.nome).join(', '))}.</p>` : ''}
         ${lido && !it.lendo && !reg ? `<div class="ab-lido">${lido}</div>` : ''}
+        ${!reg && !it.lendo && !it.linha && !it.criado ? (f => f.length ? `<p>⚠️ Não achei: ${f.join(', ')}. Dá para completar depois.</p>` : '')(['cliente', 'cnpj', 'volume', 'peso', 'nf', 'localColeta', 'localEntrega', 'vencimentoArmazenagem'].filter(c => !val[c]).map(c => ROT[c])) : ''}
         ${it.id && !reg && !it.linha && !it.criado && !meu.criando ? `<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" data-form="${k}" style="width:auto;">➕ Abrir o formulário deste processo</button></div>` : ''}
         ${it.id ? `<p><a href="https://drive.google.com/drive/folders/${it.id}" target="_blank" rel="noopener">📁 Ver a pasta no Drive ↗</a></p>` : ''}</div>`;
     };
@@ -20373,14 +20375,15 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         ${g.entram.length && (g.novos.length || g.junta) ? `<div class="ab-d">${g.junta && g.carga ? '' : `<label>Data<input type="date" id="ab-data-${n}" value="${H(g.data)}" ${meu.criando || (g.its.length > 1 && !g.junta) ? 'disabled' : ''}></label>`}${lista.length && !g.its.some(i => i.ex && i.ex.grupo) ? `<label>Carga<select id="ab-carga-${n}" ${meu.criando ? 'disabled' : ''} style="width:100%;height:38px;margin-top:4px;"><option value="">Pasta nova</option>${lista.map(x => `<option value="${x.id}" ${g.carga && g.carga.id === x.id ? 'selected' : ''}>Entrar em ${H(x.nome)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
         ${corpo}</div>`;
     };
-    const faz = novos.length || move || meu.its.some(i => arquivos(i).length);
+    const serie = emSerie(meu), pend = porAbrir(meu), faz = novos.length || move || meu.its.some(i => arquivos(i).length);
     cp.innerHTML = `${meu.citadas.length && !meu.criando && falta ? `<div class="gm-junto"><span>O mesmo e-mail também traz <b>${H(meu.citadas.join(', '))}</b>.</span><button class="btn btn-primary btn-sm" id="ab-todos">Abrir todos juntos</button></div>` : ''}
       ${dup ? '<div class="gm-junto"><span>São clientes diferentes: cada um fica na pasta do seu cliente.</span></div>' : ''}
       <div class="gm-grid"><div>${meu.its.map(cartao).join('')}</div>
       <div><datalist id="ab-l1">${rz.clientes.map(c => `<option value="${H(c.name)}">`).join('')}</datalist>${gs.map(quadro).join('')}
         ${novos.length ? `<p class="muted" style="font-size:12px;line-height:1.5;margin:0 4px 8px;">Cada processo novo recebe as subpastas ${SUBS.map(H).join(', ')}, com os arquivos já fora do .zip.</p>` : ''}
         <div id="ab-msg" class="gm-tempos" role="status" style="min-height:20px;">${meu.msg || ''}</div></div></div>
-      ${falta && (faz || abreForm) ? `<div class="v2-foot"><button class="btn btn-primary" id="ab-ok" ${meu.criando ? 'disabled' : ''}>${!novos.length && move ? '📁 Juntar as pastas' : novos.length ? '📁 Criar pasta' : '📁 Guardar na pasta'}${abreForm ? ' e abrir o processo' : !novos.length && move ? '' : ' no Drive'}</button></div>` : ''}`;
+      ${falta && (faz || abreForm) ? `<div class="v2-foot"><button class="btn btn-primary" id="ab-ok" ${meu.criando ? 'disabled' : ''}>${!novos.length && move ? '📁 Juntar as pastas' : novos.length ? '📁 Criar pasta' : '📁 Guardar na pasta'}${abreForm ? (serie && pend.length > 1 ? ` e abrir os ${pend.length} processos` : ' e abrir o processo') : !novos.length && move ? '' : ' no Drive'}</button></div>` : !falta && serie && pend.length ? `<div class="v2-foot"><button class="btn btn-primary" id="ab-resto" ${meu.criando ? 'disabled' : ''}>🚀 Abrir os que faltam (${pend.length})</button></div>` : ''}`;
+    if ($('ab-resto')) $('ab-resto').onclick = () => comJanela(() => abrirVarios(meu));
     if ($('ab-todos')) $('ab-todos').onclick = () => { $('ab-in').value = meu.its.map(i => i.ref).concat(meu.citadas).join(', '); buscarRefs(); };
     cp.querySelectorAll('[data-ia]').forEach(a => { a.onclick = e => { e.preventDefault(); abrirConfigIA(); }; });
     cp.querySelectorAll('[data-form]').forEach(b => { b.onclick = () => formulario(meu.its[+b.dataset.form]); });
@@ -20391,7 +20394,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       liga('ab-loc-' + k, v => { it.mLoc = true; it.loc = v; meu.its.forEach(o => { if (!o.ex && !o.mLoc && !o.loc && so(o.cli) === so(it.cli)) o.loc = v; }); });
     });
     gs.forEach((g, n) => { liga('ab-data-' + n, v => { if (v) meu.datas[g.key] = v; }); liga('ab-junto-' + n, v => { meu.sep[g.key] = !v; }); liga('ab-carga-' + n, v => { meu.sel[g.key] = v; }); });
-    if ($('ab-ok')) $('ab-ok').onclick = criarTudo;
+    if ($('ab-ok')) $('ab-ok').onclick = () => serie && pend.length ? comJanela(criarTudo) : criarTudo();
     if (foco && /^ab-/.test(foco) && $(foco)) $(foco).focus();
   }
 
@@ -20439,11 +20442,46 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       if (ruins.length) { meu.criando = false; diz(`⚠️ A pasta foi criada, mas ${ruins.length} arquivo(s) não subiram: ${H(ruins.slice(0, 4).join('; '))}. Clique de novo para enviar só os que faltaram.`); pintarAb(); return; }
       meu.its.forEach(i => { i.id = i.ex ? i.ex.id : i.pasta; });
       diz(`✅ ${juntos ? `${juntos} pasta(s) juntada(s)` : 'Pasta pronta'}${feitos || !juntos ? `: ${feitos} documento(s) guardado(s)` : ''}${ja ? `, ${ja} já estava(m) lá` : ''}.`);
+      if (emSerie(meu) && porAbrir(meu).length) { meu.criando = false; await abrirVarios(meu); return; }
       const prox = !meu.regs && meu.its.find(i => !i.linha && !i.criado);
       if (prox) { const g = meu.msg; diz(g + ' Terminando de ler os documentos…'); await prox.leitura; diz(g); }
       meu.criando = false; pintarAb();
       if (prox && ab === meu && $('modal-gm-ab').style.display !== 'none') formulario(prox); else toastMsg(juntos ? '✅ Pastas juntadas no Drive.' : '✅ Pasta pronta no Drive.');
     } catch (e) { meu.criando = false; diz('❌ ' + H(e.message) + '. Nada foi apagado; clique de novo para continuar de onde parou.'); pintarAb(); }
+  }
+  // ── Vários de uma vez: grava um por um e só segue quando a planilha confirma ──
+  const emSerie = meu => !meu.regs && meu.its.length > 1, porAbrir = meu => meu.its.filter(i => !i.linha && !i.criado);
+  const janelinha = () => { let w = null; try { w = window.open('', 'agenterodo_gas_popup', 'width=420,height=280'); if (w && w.document.body && !w.document.body.innerHTML) w.document.body.innerHTML = '<p style="font:16px sans-serif;padding:24px">Gravando os processos. Esta janela fecha sozinha.</p>'; } catch (e) { /* já está na página do Google */ } return w; };
+  async function comJanela(fn) { // abre já no clique: depois dele o navegador bloqueia janela nova
+    const w = janelinha(); window.gasManterJanela = true;
+    try { await fn(); } finally { window.gasManterJanela = false; try { if (w && !w.closed) w.close(); } catch (e) { /* o Google isolou a janela */ } }
+  }
+  function paraGravar(it) { // o mesmo que o formulário mandaria
+    const val = camposDe(it), campos = {};
+    REL_TODOS_CAMPOS.forEach(d => { let v = val[d.campo]; if (v === undefined || v === null || v === '') return; if (d.tipo === 'time' && String(v).length === 5) v += ':00'; campos[d.campo === 'vencimentoArmazenagem' ? 'vencimento de armazenagem' : d.campo] = v; });
+    return campos;
+  }
+  async function abrirVarios(meu) {
+    if (meu.criando) return; const cfg = relConfigEscrita(), diz = t => { meu.msg = t; const e = $('ab-msg'); if (e && ab === meu) e.innerHTML = t; };
+    if (!cfg.url || !cfg.token) { diz('⚠️ Falta configurar a Conexão de Escrita.'); pintarAb(); return; }
+    meu.criando = true; pintarAb(); const total = porAbrir(meu).length; let n = 0, feitos = 0;
+    const espera = async (it, ate) => { for (;;) { const l = await naPlanilha(it); if (l) return l; if (Date.now() >= ate) return null; await new Promise(r => setTimeout(r, 2500)); } };
+    try {
+      for (const it of porAbrir(meu)) {
+        const onde = `${++n} de ${total}: <b>${H(it.ref)}</b>`; diz(`⏳ Lendo os documentos, ${onde}…`); try { await it.leitura; } catch (e) { /* abre com o que já foi lido */ }
+        diz(`⏳ Abrindo o processo ${onde}…`);
+        let l = await naPlanilha(it); if (l === undefined) throw new Error(`não consegui conferir se ${it.ref} já está na planilha`);
+        if (!l && it.mandou) l = await espera(it, it.mandou + 150000); // tentativa anterior pode estar chegando: não duplica
+        if (l) { if (it.mandou) { it.criado = true; feitos++; } else it.linha = l; pintarAb(); continue; }
+        if (!janelinha()) throw new Error('o navegador bloqueou a janelinha de gravação. Libere os pop-ups deste site (ícone na barra de endereço)');
+        it.mandou = Date.now(); const d = await relChamarGasViaFormulario(cfg.url, { token: cfg.token, acao: 'criarLinha', campos: paraGravar(it) });
+        if (d && d.erro) { it.mandou = 0; throw new Error(`${it.ref}: ${d.erro}`); }
+        if (!await espera(it, Date.now() + 120000)) throw new Error(`a planilha ainda não confirmou ${it.ref}. Se a janelinha pediu login, entre com a conta da empresa`);
+        it.criado = true; feitos++; pintarAb();
+      }
+      diz(`✅ ${feitos} processo(s) aberto(s) no sistema.`); toastMsg(`✅ ${feitos} processo(s) aberto(s) no sistema.`);
+    } catch (e) { diz(`⚠️ Parei em ${feitos} de ${total}: ${H(e.message)}. Clique em <b>Abrir os que faltam</b> para continuar; os já abertos não se repetem.`); }
+    meu.criando = false; pintarAb(); if (feitos && relClientesSelecionados.length) relBuscar();
   }
   function formulario(it) {
     const val = camposDe(it), aberto = $('modal-rel-editar').style.display === 'flex' && relEdtModo === 'criar' && !ab.its.some(i => i.form);
