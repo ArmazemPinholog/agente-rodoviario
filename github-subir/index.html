@@ -2074,6 +2074,22 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 .gm-junto span{flex:1;min-width:200px;}.gm-junto .btn{width:auto;}
 .gm-atencao .btn{width:auto;margin-left:6px;}
 #modal-gm-fu .v2-foot,#modal-gm-lote .v2-foot{position:sticky;bottom:-22px;z-index:3;background:var(--s1);padding:12px 0 22px;margin-bottom:0;flex-wrap:wrap;}
+/* destinatários: etiquetas com X e sugestões do Gmail */
+.fu-d{position:relative;margin:0 0 10px;}
+.fu-d>span{display:block;font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:4px;}
+.fu-ch{display:flex;flex-wrap:wrap;gap:5px;align-items:center;border:1px solid var(--border2);border-radius:12px;background:var(--s1);padding:6px;cursor:text;}
+.fu-ch:focus-within{border-color:var(--cta);}
+.fu-ch em{display:inline-flex;align-items:center;gap:2px;max-width:100%;font:600 12px Inter,Arial,sans-serif;background:var(--s3);color:var(--text);border-radius:999px;padding:0 2px 0 10px;}
+.fu-ch em b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fu-ch em button{border:0;background:transparent;color:var(--text2);width:26px;height:26px;border-radius:50%;cursor:pointer;font-size:11px;padding:0;margin:0;flex:none;}
+.fu-ch em button:hover,.fu-ch em button:focus-visible{background:var(--pastel-orange);color:var(--pastel-orange-tx);}
+.fu-ch input[type=text]{flex:1;min-width:150px;width:auto;border:0!important;background:transparent!important;box-shadow:none!important;outline:none;height:28px;padding:2px 6px;margin:0;font-size:13px;}
+.fu-sug{position:absolute;left:0;right:0;top:100%;z-index:6;margin-top:4px;background:var(--s1);border:1px solid var(--border2);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.28);padding:5px;max-height:260px;overflow:auto;}
+.fu-sug:empty{display:none;}
+.fu-sug div{padding:7px 10px;border-radius:8px;cursor:pointer;font-size:12.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fu-sug div small{display:block;color:var(--text2);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;}
+.fu-sug div.on,.fu-sug div:hover{background:var(--s3);}
+.fu-sug p{margin:0;padding:7px 10px;font-size:12px;color:var(--text2);}
 .fu-st{border:1px solid var(--border);background:var(--s2);border-radius:14px;padding:12px 14px;margin-bottom:14px;}
 .fu-st select{width:100%;height:36px;margin-top:4px;font-size:13px;}
 .fu-st .fu-ck{margin:8px 0 0;}
@@ -19386,6 +19402,73 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
   const enderecos = s => { const r = [], v = new Set(); (String(s || '').match(/[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+/g) || []).forEach(e => { const k = e.toLowerCase(); if (!v.has(k)) { v.add(k); r.push(k); } }); return r; };
 
+  // ── Pessoas do Gmail (sugestões de destinatário) ─────────────────
+  // Sai dos cabeçalhos De/Para/Cc dos e-mails da própria pessoa. Fica só na
+  // memória da página e só busca quando alguém digita no campo.
+  const gente = new Map(), buscados = new Map(); let colheita = null;
+  function aprender(cab, peso) {
+    (String(cab || '').match(/(?:"(?:[^"\\]|\\.)*"|[^,;"])+/g) || []).forEach(p => {
+      const e = enderecos(p.replace(/"(?:[^"\\]|\\.)*"/g, ''))[0] || enderecos(p)[0]; if (!e || /no-?reply|mailer-daemon|notifications?@/.test(e)) return;
+      let n = p.replace(/<[^>]*>/g, '').replace(/["']/g, '').trim(); if (/@/.test(n) || / (via|por) /i.test(n)) n = '';
+      const g = gente.get(e) || { e, n: '', v: 0 }; g.v += peso; if (!g.n) g.n = n; gente.set(e, g);
+    });
+  }
+  async function colher(q, max, peso) {
+    const l = ((await api(`messages?maxResults=${max}&q=${encodeURIComponent(q)}`)).messages || []).map(m => m.id); let p = 0;
+    await Promise.all([0, 1, 2, 3, 4].map(async () => { while (p < l.length) { const m = await api(`messages/${l[p++]}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc`); ((m.payload || {}).headers || []).forEach(h => aprender(h.value, peso)); } }));
+  }
+  function sugestoes(t, fora) {
+    const s = sa(t).trim(), pal = s.split(/\s+/).filter(Boolean); if (!pal.length) return [];
+    return [...gente.values()].filter(g => g.e !== eu && !fora.includes(g.e)).map(g => {
+      const ps = sa(g.n).split(/[\s.\-_]+/).concat(g.e.split('@')[0].split(/[.\-_+]/), g.e.split('@')[1].split('.')[0]);
+      if (!pal.every(w => ps.some(x => x.startsWith(w))) && !g.e.startsWith(s)) return null;
+      return { g, p: (sa(g.n).startsWith(s) || g.e.startsWith(s) ? 1e6 : 0) + g.v };
+    }).filter(Boolean).sort((a, b) => b.p - a.p || a.g.e.localeCompare(b.g.e)).slice(0, 8).map(x => x.g);
+  }
+  // campo com etiquetas; o valor continua no <input hidden id="…">, separado por vírgula
+  function campoDest(id) {
+    const cx0 = $(id + '-cx'), val = $(id), inp = cx0.querySelector('input[type=text]'), sug = cx0.querySelector('.fu-sug'); let L = [], at = 0, pausa = 0;
+    const todos = () => enderecos($('fu-para').value + ',' + $('fu-cc').value);
+    const mudou = () => { fu.mexeuDest = true; pintarDest(); soltarConfirma(); };
+    const fecha = () => { L = []; sug.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); };
+    const por = es => { const ja = todos(), n = es.filter(e => !ja.includes(e)); if (n.length) { val.value = enderecos(val.value).concat(n).join(', '); mudou(); } inp.value = ''; fecha(); };
+    function lista(buscando) {
+      if (document.activeElement !== inp || !inp.value.trim()) return fecha();
+      L = sugestoes(inp.value, todos()); at = Math.min(at, Math.max(0, L.length - 1));
+      sug.innerHTML = L.map((g, i) => `<div role="option" data-i="${i}" class="${i === at ? 'on' : ''}" aria-selected="${i === at}">${H(g.n || g.e)}${g.n ? `<small>${H(g.e)}</small>` : ''}</div>`).join('') + (buscando ? '<p>🔎 Procurando no seu Gmail…</p>' : !L.length && !enderecos(inp.value).length ? '<p>Ninguém com esse nome no seu Gmail. Digite o e-mail completo.</p>' : '');
+      inp.setAttribute('aria-expanded', String(!!L.length));
+      sug.querySelectorAll('[data-i]').forEach(d => { d.onmousedown = e => { e.preventDefault(); por([L[+d.dataset.i].e]); inp.focus(); }; });
+    }
+    async function procura() {
+      const t = inp.value.trim(), k = sa(t);
+      if (!temToken([LER])) return lista(false); // nunca abre janela do Google por digitar
+      if (!colheita) colheita = colher('in:sent', 80, 3).catch(() => { colheita = null; });
+      if (k.length >= 3 && !buscados.has(k)) { const x = t.replace(/["{}()]/g, ' ').trim(); buscados.set(k, colher(`{from:"${x}" to:"${x}" cc:"${x}"} -in:chats -in:spam -in:trash`, 12, 1).catch(() => { buscados.delete(k); })); }
+      lista(true); await Promise.all([colheita, buscados.get(k)]); if (sa(inp.value.trim()) === k) lista(false);
+    }
+    inp.oninput = () => { at = 0; $('fu-msg').textContent = ''; if (/[,;]\s*$/.test(inp.value) && enderecos(inp.value).length) return por(enderecos(inp.value)); lista(true); clearTimeout(pausa); pausa = setTimeout(procura, 300); };
+    inp.onkeydown = e => {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && L.length) { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : L.length - 1)) % L.length; sug.querySelectorAll('[data-i]').forEach((d, i) => { d.classList.toggle('on', i === at); d.setAttribute('aria-selected', i === at); if (i === at) d.scrollIntoView({ block: 'nearest' }); }); }
+      else if ((e.key === 'Enter' || e.key === 'Tab') && inp.value.trim()) { const inteiro = enderecos(inp.value); if (inteiro.length || L.length) { e.preventDefault(); por(inteiro.length ? inteiro : [L[at].e]); } else if (e.key === 'Enter') e.preventDefault(); }
+      else if (e.key === 'Escape' && sug.innerHTML) { e.stopPropagation(); fecha(); }
+    };
+    inp.onpaste = e => { const es = enderecos((e.clipboardData || { getData: () => '' }).getData('text')); if (es.length) { e.preventDefault(); por(es); } };
+    inp.onblur = () => { const es = enderecos(inp.value); if (es.length) por(es); else fecha(); };
+    cx0.querySelector('.fu-ch').onclick = e => { if (e.target.classList.contains('fu-ch')) inp.focus(); };
+    cx0.pintar = () => {
+      cx0.querySelectorAll('em').forEach(x => x.remove());
+      enderecos(val.value).forEach(e => {
+        const t = document.createElement('em'), n = (gente.get(e) || {}).n; t.title = n ? `${n} <${e}>` : e;
+        t.innerHTML = `<b>${H(e)}</b><button type="button" title="Tirar do envio" aria-label="Tirar ${H(e)} do envio">✕</button>`;
+        t.lastChild.onclick = () => { val.value = enderecos(val.value).filter(x => x !== e).join(', '); mudou(); };
+        inp.before(t);
+      });
+    };
+    cx0.pintar();
+  }
+  const pintarDest = () => ['fu-para', 'fu-cc'].forEach(id => { const c = $(id + '-cx'); if (c && c.pintar) c.pintar(); });
+  const htmlDest = (id, t, v) => `<div class="fu-d" id="${id}-cx"><span>${t}</span><div class="fu-ch"><input type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-label="${t}: digite um nome ou e-mail" placeholder="Digite um nome ou e-mail"></div><div class="fu-sug" role="listbox"></div><input type="hidden" id="${id}" value="${H(v || '')}"></div>`;
+
   // ── Mensagem da API → objeto simples ─────────────────────────────
   function decod(dados, charset) {
     const b = atob(String(dados || '').replace(/-/g, '+').replace(/_/g, '/')), u = Uint8Array.from(b, c => c.charCodeAt(0));
@@ -19413,6 +19496,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     }
     proprio = semCitacao(proprio);
     // quem escreveu de verdade: mensagem que passa por um grupo chega como "marcelo via Rodoviário Elite"
+    ['from', 'to', 'cc'].forEach(n => aprender(cab(n), 1));
     const de = cab('from'), orig = enderecos(cab('x-original-from'))[0] || enderecos(cab('x-original-sender'))[0] || '';
     const nome = de.replace(/<.*>/, '').replace(/["']/g, '').trim(), via = / (via|por) /i.test(nome);
     return { id: m.id, th: m.threadId, ms: +m.internalDate, assunto: cab('subject'), deEmail: orig || (via && enderecos(cab('reply-to'))[0]) || enderecos(de)[0] || '', de: nome.replace(/ (via|por) .*$/i, '') || de, via,
@@ -19809,8 +19893,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         <div class="fu-t">O que aconteceu?</div>
         <div class="fu-frases">${BOTOES.map((f, k) => `<button type="button" data-f="${k}">+ ${H(f)}</button>`).join('')}</div>
         <div class="fu-t">Atualizações</div><div id="fu-linhas"></div>
-        <label class="fu-l" style="margin-top:12px;">Para<input type="text" id="fu-para" placeholder="cliente@empresa.com, outro@empresa.com"></label>
-        <label class="fu-l">Cc<input type="text" id="fu-cc"></label>
+        <div style="height:12px;"></div>${htmlDest('fu-para', 'Para', op.para)}${htmlDest('fu-cc', 'Cc', op.cc)}
         <label class="fu-l">Assunto<input type="text" id="fu-ass" value="${H(assuntoNovo())}"></label>
         <label class="fu-l">Observação (opcional)<textarea id="fu-obs" rows="2">${H(fu.obs)}</textarea></label>
         <label class="fu-ck"><input type="checkbox" id="fu-fim" ${fu.fim ? 'checked' : ''}> Incluir “Transporte finalizado.”</label>
@@ -19835,7 +19918,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     $('fu-so').onclick = soGravar;
     $('fu-fim').onchange = e => { fu.fim = e.target.checked; previa(); };
     $('fu-obs').oninput = e => { fu.obs = e.target.value; previa(); };
-    ['fu-para', 'fu-cc', 'fu-ass'].forEach(id => { $(id).oninput = soltarConfirma; });
+    $('fu-ass').oninput = soltarConfirma; fu.destPronto = fu.mexeuDest = !!(op.para || op.cc); campoDest('fu-para'); campoDest('fu-cc');
     $('fu-file').onchange = e => { fu.anexos.push(...e.target.files); e.target.value = ''; anexos(); };
     $('fu-cop').onclick = copiar; $('fu-env').onclick = enviar;
     m.style.display = 'flex'; desenhar(); if (fu.anexos.length) anexos();
@@ -19871,7 +19954,11 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     }
     if (base) {
       const sem = l => l.filter(e => e !== eu), para = [...new Set(sem([...(base.deEmail === eu ? [] : [base.deEmail]), ...base.para]))];
-      if (para.length && !$('fu-para').value.trim()) { $('fu-para').value = para.join(', '); $('fu-cc').value = [...new Set(sem(base.cc))].filter(e => !para.includes(e)).join(', '); if (ult) { const d = destinos(); fu.base = d.para.concat(d.cc).sort().join(); } }
+      if (para.length && !fu.destPronto) {
+        fu.destPronto = true; const jaP = enderecos($('fu-para').value), jaC = enderecos($('fu-cc').value); // quem a pessoa já digitou continua
+        $('fu-para').value = para.join(', '); $('fu-cc').value = [...new Set(sem(base.cc))].filter(e => !para.includes(e)).join(', '); if (ult) { const d = destinos(); fu.base = d.para.concat(d.cc).sort().join(); }
+        const tem = destinos(), todos = tem.para.concat(tem.cc), novo = l => l.filter(e => !todos.includes(e));
+        $('fu-para').value = tem.para.concat(novo(jaP)).join(', '); $('fu-cc').value = tem.cc.concat(novo(jaC)).join(', '); pintarDest(); }
     }
     const box = $('fu-conv');
     if (ult) {
@@ -19882,7 +19969,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const mais = outras.length && fu.regs.length ? doMesmoEmail([{ assunto: ult.assunto, proprio: '' }], fu.refs.join(' '), fu.regs) : [];
       if (mais.length) {
         $('fu-junto').innerHTML = `<button class="btn btn-ghost btn-sm">＋ Incluir ${H(mais.map(x => x.referencia).join(', '))}</button>`;
-        $('fu-junto').firstChild.onclick = () => gmFollow([...fu.regs, ...mais], null, null, { st: fu.st, novas: fu.linhas.filter(l => l.nova), anexos: fu.anexos, obs: fu.obs, fim: fu.fim });
+        $('fu-junto').firstChild.onclick = () => gmFollow([...fu.regs, ...mais], null, null, { st: fu.st, novas: fu.linhas.filter(l => l.nova), anexos: fu.anexos, obs: fu.obs, fim: fu.fim, para: fu.mexeuDest ? $('fu-para').value : '', cc: fu.mexeuDest ? $('fu-cc').value : '' });
       }
       fu.semConversa = semConversa.length;
       box.querySelector('button').onclick = () => { fu.resp = null; $('fu-ass').value = assuntoNovo(); box.innerHTML = '<span>Vai como <b>e-mail novo</b>, sem o histórico.</span>'; previa(); };
@@ -19943,6 +20030,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
   async function enviar() {
     const b = $('fu-env'), msg = $('fu-msg'), { para, cc } = destinos(), ass = $('fu-ass').value.trim(), meu = fu;
+    const solto = ['fu-para', 'fu-cc'].map(id => $(id + '-cx').querySelector('input[type=text]').value.trim()).find(Boolean);
+    if (solto) { msg.textContent = `⚠️ “${solto}” não é um e-mail completo. Escolha um nome da lista ou apague.`; return; }
     if (!para.length) { msg.textContent = '⚠️ Coloque ao menos um destinatário em Para.'; return; }
     if (!ass) { msg.textContent = '⚠️ Coloque o assunto.'; return; }
     if (!fu.linhas.some(l => l.data && l.txt)) { msg.textContent = '⚠️ Inclua ao menos uma atualização.'; return; }
