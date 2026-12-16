@@ -17537,6 +17537,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const pl = { ...cx, c: melhor.c, l: melhor.l, a: cx.alt, x: melhor.x, y: melhor.y, baseH: melhor.baseH, layer: melhor.camada, status: 'ok' };
       placed.push(pl); peso += cx.peso;
       pts.push({ x: pl.x + pl.c, y: pl.y, z: pl.baseH }, { x: pl.x, y: pl.y + pl.l, z: pl.baseH }, { x: pl.x, y: pl.y, z: pl.baseH + pl.a });
+      // chão livre à frente e ao lado: sem isto, volume largo que entra depois dos pequenos "não cabia" nem na carreta
+      const tem = new Set(pts.map(p => p.x + '|' + p.y + '|' + p.z));
+      [[pl.x + pl.c, 0], [pl.x + pl.c, pl.y], [pl.x, pl.y + pl.l]].forEach(([x, y]) => { const k = x + '|' + y + '|0'; if (!tem.has(k)) { tem.add(k); pts.push({ x, y, z: 0 }); } });
       pts = pts.filter(p => p.x < bau.c - EPS && p.y < bau.l - EPS && p.z < bau.a - EPS &&
         !placed.some(q => p.x >= q.x - EPS && p.x < q.x + q.c - EPS && p.y >= q.y - EPS && p.y < q.y + q.l - EPS && p.z >= q.baseH - EPS && p.z < q.baseH + q.a - EPS));
       pts.sort((a, b) => (a.x - b.x) || (a.z - b.z) || (a.y - b.y));
