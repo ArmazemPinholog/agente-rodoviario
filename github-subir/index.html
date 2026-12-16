@@ -2096,7 +2096,29 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 .v2-st-menu .ln{display:flex;align-items:center;}
 .v2-st-menu .ln button[data-av]{width:auto;flex:none;padding:6px 9px;border:1px solid var(--border2);font-size:11px;font-weight:700;color:var(--text2);}
 .v2-st-menu .ln button[data-av]:hover{border-color:var(--cta);color:var(--text);}
-@media(max-width:860px){.gm-grid{grid-template-columns:minmax(0,1fr);}.gm-lista{max-height:46vh;}.gm-papeis label{grid-template-columns:1fr;gap:3px;}.fu-lin{grid-template-columns:1fr 92px 30px;}.fu-lin input[type=text]{grid-column:1/-1;order:5;}}
+/* abrir processo pela referência */
+.ab-ref{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;border-radius:14px;padding:12px 14px;background:var(--pastel-blue);color:var(--pastel-blue-tx);font-size:12.5px;}
+.ab-ref b{flex:1 1 100%;font-size:13px;}
+.ab-ref input{flex:1;min-width:180px;height:38px;margin:0;}
+.ab-ref .btn{width:auto;}
+.ab-p{border:1px solid var(--border);border-radius:14px;background:var(--s1);padding:12px 14px;margin-bottom:10px;}
+.ab-p h4{margin:0 0 6px;font-size:14px;color:var(--text);display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.ab-p p{margin:4px 0;font-size:12.5px;line-height:1.5;color:var(--text2);}
+.ab-p label.ab-x{display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--text);padding:5px 0;cursor:pointer;margin:0;}
+.ab-p label.ab-x span{flex:1;min-width:0;overflow-wrap:anywhere;}
+.ab-p label.ab-x small{color:var(--text2);font-weight:500;}
+.ab-sub{font-size:12px;color:var(--text2);line-height:1.55;margin:2px 0 2px 24px;overflow-wrap:anywhere;}
+.ab-sub b{color:var(--text);}
+.ab-d{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.ab-d label{display:block;font-size:11.5px;font-weight:700;color:var(--text2);margin:0;text-transform:none;letter-spacing:0;}
+.ab-d input{width:100%;height:38px;margin-top:4px;}
+.ab-cam{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--s2);font:600 12px/1.7 var(--font-mono);color:var(--text);overflow-wrap:anywhere;}
+.ab-lido{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
+.ab-lido span{background:var(--s3);border-radius:999px;padding:4px 10px;font-size:11.5px;color:var(--text);overflow-wrap:anywhere;}
+.ab-lido span b{color:var(--text2);font-weight:600;}
+#modal-gm-ab .v2-foot{position:sticky;bottom:-22px;z-index:3;background:var(--s1);padding:12px 0 22px;margin-bottom:0;flex-wrap:wrap;}
+#modal-gm-ab .v2-foot .btn{width:auto;}
+@media(max-width:860px){.ab-d{grid-template-columns:1fr;}.gm-grid{grid-template-columns:minmax(0,1fr);}.gm-lista{max-height:46vh;}.gm-papeis label{grid-template-columns:1fr;gap:3px;}.fu-lin{grid-template-columns:1fr 92px 30px;}.fu-lin input[type=text]{grid-column:1/-1;order:5;}}
 </style>
 
 </head>
@@ -17175,6 +17197,7 @@ const AR_NAV = [
 function arCmdAcoes() {
   return [
     { ic: AR_ICO.mais, t: 'Novo processo', s: 'Criar uma linha nova na Planilha Fluxo', fn: () => { tab('relatorios'); setTimeout(() => relAbrirNovoProcesso(), 150); } },
+    { ic: AR_ICO.mais, t: 'Abrir processo pela referência', s: 'E-mail, pasta no Drive, documentos e processo', fn: () => { tab('relatorios'); setTimeout(() => gmAbrir(), 150); } },
     { ic: AR_ICO.doc, t: 'Ler documentos e criar processo', s: 'NF-e, HAWB, BL, packing list…', fn: () => { tab('relatorios'); setTimeout(() => { relAbrirNovoProcesso(); v2DocsAbrir(null, { modo: 'criar' }); }, 150); } },
     { ic: AR_ICO.link, t: 'Compartilhar painel com cliente', s: 'Gerar link do Portal do Cliente', fn: () => { tab('dashboards'); setTimeout(() => { dzSet('visao', 'cliente'); }, 300); } },
     { ic: AR_ICO.drive, t: 'Conectar Google Drive', s: 'Para puxar os documentos dos processos', fn: () => v2AbrirConfigDrive() },
@@ -19299,13 +19322,14 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
 (function () {
   const H = s => escH(String(s === null || s === undefined ? '' : s)), $ = id => document.getElementById(id);
   const LER = 'https://www.googleapis.com/auth/gmail.readonly', ENVIAR = 'https://www.googleapis.com/auth/gmail.send';
-  const API = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+  const API = 'https://gmail.googleapis.com/gmail/v1/users/me/', DRIVE = 'https://www.googleapis.com/auth/drive';
   let tk = { t: '', exp: 0, esc: '' }, eu = '', assinatura = null, cx = null, fu = null;
 
   // ── Conexão ──────────────────────────────────────────────────────
-  const temToken = esc => tk.t && Date.now() < tk.exp - 60000 && esc.every(s => tk.esc.includes(s));
-  async function token(envio) {
-    const esc = envio ? [LER, ENVIAR] : [LER];
+  const temEsc = (lista, s) => String(lista || '').split(/\s+/).includes(s); // palavra inteira: "drive" não é "drive.readonly"
+  const temToken = esc => tk.t && Date.now() < tk.exp - 60000 && esc.every(s => temEsc(tk.esc, s));
+  async function token(envio) { // envio: true = também enviar e-mail · 'drive' = também criar pasta no Drive
+    const esc = envio === 'drive' ? [LER, DRIVE] : envio ? [LER, ENVIAR] : [LER];
     if (temToken(esc)) return tk.t;
     if (!v2GoogleClientId()) { const e = new Error('O Gmail ainda não foi liberado para o sistema.'); e.cfg = true; throw e; }
     await v2CarregarGis();
@@ -19314,7 +19338,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         client_id: v2GoogleClientId(), scope: esc.join(' '), prompt: '',
         callback: r => {
           if (!r || !r.access_token) return erro(new Error((r && (r.error_description || r.error)) || 'autorização negada'));
-          if (!esc.every(s => String(r.scope || '').includes(s))) return erro(new Error(envio ? 'faltou marcar a permissão de enviar e-mail na janela do Google' : 'faltou marcar a permissão de ler e-mail na janela do Google'));
+          if (!esc.every(s => temEsc(r.scope, s))) return erro(new Error(envio === 'drive' ? 'faltou marcar a permissão do Gmail ou do Google Drive na janela do Google' : envio ? 'faltou marcar a permissão de enviar e-mail na janela do Google' : 'faltou marcar a permissão de ler e-mail na janela do Google'));
           tk = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3500) * 1000, esc: r.scope };
           ok(tk.t);
         },
@@ -19328,9 +19352,10 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     if (r.ok) return r.json();
     const txt = await r.text();
     if (r.status === 401) { tk = { t: '', exp: 0, esc: '' }; throw new Error('a sessão do Google expirou — clique em Conectar Gmail'); }
-    if (/accessNotConfigured|SERVICE_DISABLED|has not been used/.test(txt)) throw new Error('a Gmail API não está ativada no projeto do Google Cloud');
+    const serv = /\/drive\/v3\//.test(cam) ? 'Drive' : 'Gmail';
+    if (/accessNotConfigured|SERVICE_DISABLED|has not been used/.test(txt)) throw new Error(`a ${serv === 'Drive' ? 'Google Drive' : 'Gmail'} API não está ativada no projeto do Google Cloud`);
     let m = ''; try { m = JSON.parse(txt).error.message; } catch (e) {}
-    throw new Error('Gmail ' + r.status + (m ? ': ' + m : ''));
+    throw new Error(serv + ' ' + r.status + (m ? ': ' + m : ''));
   }
   const quemSou = async () => eu || (eu = String((await api('profile')).emailAddress || '').toLowerCase());
 
@@ -19478,10 +19503,10 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
   function lerMsg(m) {
     const cab = n => ((m.payload.headers || []).find(h => h.name.toLowerCase() === n) || {}).value || '';
-    let html = '', puro = ''; const anexos = [];
+    let html = '', puro = ''; const anexos = [], arqs = [];
     (function anda(p) {
       const cs = (/charset="?([^";\s]+)/i.exec(((p.headers || []).find(h => /^content-type$/i.test(h.name)) || {}).value || '') || [])[1];
-      if (p.filename) anexos.push(p.filename);
+      if (p.filename) { anexos.push(p.filename); arqs.push({ nome: p.filename, mime: p.mimeType || '', tam: +(p.body || {}).size || 0, mid: m.id, aid: (p.body || {}).attachmentId || '', dados: (p.body || {}).data || '' }); }
       else if (p.body && p.body.data) { if (p.mimeType === 'text/html') html += decod(p.body.data, cs); else if (p.mimeType === 'text/plain') puro += decod(p.body.data, cs); }
       (p.parts || []).forEach(anda);
     })(m.payload);
@@ -19500,7 +19525,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const de = cab('from'), orig = enderecos(cab('x-original-from'))[0] || enderecos(cab('x-original-sender'))[0] || '';
     const nome = de.replace(/<.*>/, '').replace(/["']/g, '').trim(), via = / (via|por) /i.test(nome);
     return { id: m.id, th: m.threadId, ms: +m.internalDate, assunto: cab('subject'), deEmail: orig || (via && enderecos(cab('reply-to'))[0]) || enderecos(de)[0] || '', de: nome.replace(/ (via|por) .*$/i, '') || de, via,
-      para: enderecos(cab('to')), cc: enderecos(cab('cc')), msgId: cab('message-id'), refs: cab('references'), proprio, tudo, doc, anexos };
+      para: enderecos(cab('to')), cc: enderecos(cab('cc')), msgId: cab('message-id'), refs: cab('references'), proprio, tudo, doc, anexos, arqs };
   }
 
   // ── Linhas "01/12 - 16:00 - Coleta agendada…" ────────────────────
@@ -20065,6 +20090,321 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     } catch (e) { b.disabled = false; if (fu === meu) { pintarGravar(); soltarConfirma(); msg.textContent = (it.length && it.every(x => meu.feito.has(x.id)) ? 'A planilha foi gravada. ' : '') + '❌ Não consegui confirmar o envio do e-mail: ' + e.message; } }
   }
 
+  // ── ABRIR PROCESSO PELA REFERÊNCIA ───────────────────────────────
+  //  e-mail da solicitação → anexos (abre o .zip) → pasta no Drive no padrão
+  //  da equipe → leitura dos documentos → formulário "Novo processo".
+  //  Clientes / CLIENTE / ANO / MM - MÊS / LOCAL / DD.MM.AA - REF / 5 subpastas
+  //  Vários: DD.MM.AA - N PROCESSOS / REF - LIBERAÇÃO / 5 subpastas
+  //  Só cria e envia: nunca apaga, move nem substitui arquivo do Drive.
+  const SUBS = ['Conhecimentos', 'Documentos de Liberação', 'Invoices', 'Notas Fiscais', 'Packing Lists'];
+  const CAMINHO = ['Operacional', 'Rodoviário ELITE', 'Clientes'], DV = 'https://www.googleapis.com/drive/v3/', MP = 'application/vnd.google-apps.folder';
+  const so = s => sa(s).replace(/[^a-z0-9]/g, '');
+  const limpaNome = s => String(s || '').trim().toUpperCase().replace(/[<>:"\/\\|?*]/g, '').replace(/\s+/g, ' ');
+  const dApi = (cam, opt) => api(/^https/.test(cam) ? cam : DV + cam, opt, 'drive');
+  let ab = null, rz = null;
+  async function raiz() { // pasta "Clientes" do time
+    if (rz) return rz;
+    const ds = (await dApi('drives?pageSize=100&fields=drives(id,name)')).drives || [];
+    const d = ds.find(x => /departamento rodoviario/.test(sa(x.name))) || ds.find(x => /rodoviari/.test(sa(x.name)));
+    if (!d) throw new Error('não achei o drive compartilhado "Departamento Rodoviário" nesta conta do Google');
+    let id = d.id;
+    for (const n of CAMINHO) { const p = (await filhos(id, d.id, true)).find(x => so(x.name) === so(n)); if (!p) throw new Error(`não achei a pasta "${n}" no drive ${d.name}`); id = p.id; }
+    return rz = { drive: d.id, id, clientes: await filhos(id, d.id, true) };
+  }
+  async function filhos(pai, drive, soPasta) {
+    let pg = '', r = [];
+    do {
+      const j = await dApi('files?' + new URLSearchParams({ q: `'${pai}' in parents and trashed=false${soPasta ? ` and mimeType='${MP}'` : ''}`, corpora: 'drive', driveId: drive, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true', pageSize: '1000', orderBy: 'name', fields: 'nextPageToken,files(id,name,mimeType,size)', ...(pg ? { pageToken: pg } : {}) }));
+      r = r.concat(j.files || []); pg = j.nextPageToken || '';
+    } while (pg);
+    return r;
+  }
+  const criarPasta = (nome, pai) => dApi('files?supportsAllDrives=true&fields=id,name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nome, mimeType: MP, parents: [pai] }) });
+  async function garantir(pai, nome, igual) { const l = await filhos(pai, rz.drive, true); return l.find(x => so(x.name) === so(nome)) || (igual && l.find(igual)) || criarPasta(nome, pai); }
+  // o processo já tem pasta dentro de "Clientes"? (outros setores também têm pastas com a mesma referência)
+  async function pastaExistente(ch) {
+    const l = (await dApi('files?' + new URLSearchParams({ q: `mimeType='${MP}' and trashed=false and name contains '${ch}'`, corpora: 'drive', driveId: rz.drive, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true', pageSize: '30', fields: 'files(id,name,parents)' }))).files || [];
+    for (const p of l.filter(x => norm(x.name).includes(ch))) {
+      const cam = [p.name]; let pai = (p.parents || [])[0];
+      for (let k = 0; pai && k < 8; k++) { if (pai === rz.id) return { id: p.id, nome: p.name, cam: cam.join(' / ') }; const x = await dApi(`files/${pai}?supportsAllDrives=true&fields=id,name,parents`); cam.unshift(x.name); pai = (x.parents || [])[0]; }
+    }
+    return null;
+  }
+  async function subir(nome, mime, blob, pai) {
+    const l = 'ar' + Math.random().toString(36).slice(2) + Date.now();
+    const corpo = new Blob([`--${l}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nome, parents: [pai] })}\r\n--${l}\r\nContent-Type: ${mime}\r\n\r\n`, blob, `\r\n--${l}--`]);
+    return dApi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + l }, body: corpo });
+  }
+
+  // ── Anexos ──
+  const TIPOS = { pdf: 'application/pdf', xml: 'text/xml', zip: 'application/zip', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', csv: 'text/csv', txt: 'text/plain', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+  const ext = n => (/\.([a-z0-9]{2,5})$/i.exec(n) || ['', ''])[1].toLowerCase(), mimeDe = n => TIPOS[ext(n)] || 'application/octet-stream';
+  function subDe(nome, pasta) { // pasta que veio no zip vale mais que o nome do arquivo
+    if (pasta) { const p = so(pasta), i = SUBS.findIndex(s => so(s) === p || so(s).replace(/s$/, '') === p.replace(/s$/, '')); if (i >= 0) return SUBS[i]; }
+    const n = sa(nome).replace(/[_\-.]+/g, ' ');
+    if (/\bextrato|\bcct\b|duimp|comprovante|pagamento/.test(n)) return SUBS[1];
+    if (/\bnfe|danfe|\bnf\b|nota fiscal|\bxml$/.test(n)) return SUBS[3];
+    if (/packing|\bpl\b|romaneio/.test(n)) return SUBS[4];
+    if (/invoice|\binv\b/.test(n)) return SUBS[2];
+    if (/\b(hawb|awb|mawb|hbl|mbl|bl|ohbl|cte)\b|conhecimento/.test(n)) return SUBS[0];
+    return SUBS[1];
+  }
+  const CP = { 0x80: 'Ç', 0x82: 'é', 0x83: 'â', 0x84: 'ä', 0x85: 'à', 0x87: 'ç', 0x88: 'ê', 0x90: 'É', 0x93: 'ô', 0xA0: 'á', 0xA1: 'í', 0xA2: 'ó', 0xA3: 'ú', 0xA6: 'ª', 0xA7: 'º', 0xB5: 'Á', 0xB6: 'Â', 0xB7: 'À', 0xC6: 'ã', 0xC7: 'Ã', 0xD2: 'Ê', 0xD6: 'Í', 0xE0: 'Ó', 0xE2: 'Ô', 0xE4: 'õ', 0xE5: 'Õ', 0xE9: 'Ú' };
+  const nomeZip = b => { const u = b instanceof Uint8Array ? b : Uint8Array.from(b); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (e) { return [...u].map(c => c < 128 ? String.fromCharCode(c) : CP[c] || '_').join(''); } };
+  let zipLib = null;
+  const jszip = () => window.JSZip ? Promise.resolve(JSZip) : zipLib || (zipLib = new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; s.onload = () => ok(window.JSZip); s.onerror = () => { zipLib = null; erro(new Error('não consegui carregar o leitor de .zip')); }; document.head.appendChild(s); }));
+  async function abrirZip(dados, nivel) {
+    const z = await (await jszip()).loadAsync(dados, { decodeFileName: nomeZip });
+    const l = Object.values(z.files).filter(f => !f.dir && !/(^|\/)(__MACOSX\/|\.|thumbs\.db$|desktop\.ini$)/i.test(f.name)), r = [];
+    if (l.length > 400) throw new Error('o .zip tem arquivos demais');
+    for (const f of l) {
+      const p = f.name.replace(/\\/g, '/').split('/').filter(Boolean), nome = p.pop(), b = await f.async('blob');
+      if (ext(nome) === 'zip' && !nivel) { r.push(...await abrirZip(b, 1)); continue; }
+      r.push({ nome, sub: subDe(nome, p.reverse().find(x => SUBS.some(s => so(s).replace(/s$/, '') === so(x).replace(/s$/, ''))) || ''), blob: new Blob([b], { type: mimeDe(nome) }) });
+    }
+    return r;
+  }
+  async function abrirAnexo(x) {
+    if (x.arqs) return;
+    const d = x.dados || (await api(`messages/${x.mid}/attachments/${x.aid}`)).data || '';
+    const b = atob(d.replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    const solto = [{ nome: x.nome, sub: subDe(x.nome), blob: new Blob([u], { type: mimeDe(x.nome) }) }];
+    if (ext(x.nome) !== 'zip') { x.arqs = solto; return; }
+    try { x.arqs = await abrirZip(u); } catch (e) { x.aviso = /encrypt|password/i.test(e.message) ? 'zip com senha: vai inteiro para a pasta, sem abrir' : 'não consegui abrir este zip: vai inteiro para a pasta'; x.arqs = solto; }
+  }
+  // anexo é deste processo, de outro, ou não diz?
+  function donoDe(nome, alvo) {
+    const n = norm(nome); if (alvo.some(a => n.includes(a) || n.includes(a.replace(/\d{2}$/, '')) && a.length > 7)) return 1;
+    const pre = (/^[A-Z]{2,5}/.exec(alvo[0] || '') || [''])[0]; return pre && new RegExp(pre + '\\d{4,6}').test(n) ? -1 : 0;
+  }
+  function anexosDe(it) {
+    const visto = new Set(), r = [];
+    it.msgs.filter(m => !m.fora).forEach(m => m.arqs.forEach(x => {
+      if (!TIPOS[ext(x.nome)] && ext(x.nome) !== 'rar' || /^(jpe?g|png)$/.test(ext(x.nome))) return;
+      const k = x.nome + '|' + x.tam; if (visto.has(k)) return; visto.add(k);
+      const d = donoDe(x.nome, it.alvo); if (d < 0) return;
+      const outras = !d && new Set(((m.assunto + ' ' + m.proprio).match(REF) || []).map(norm).filter(y => !it.alvo.includes(y))).size > 0;
+      r.push(Object.assign({}, x, { on: !m.equipe && !outras, nota: outras ? 'o e-mail fala de vários processos e o nome não diz qual' : m.equipe ? 'enviado pelo time' : '', quem: `${br(diaDe(m.ms))} ${horaDe(m.ms)} · ${m.de}` }));
+    }));
+    return r;
+  }
+  function arquivos(it) { // mesmo nome na mesma subpasta: igual = um só; diferente = ganha (2)
+    const v = new Map();
+    it.anx.filter(x => x.on && x.arqs).flatMap(x => x.arqs).forEach(a => {
+      let n = a.nome, k = 2; while (v.has(a.sub + '/' + sa(n)) && v.get(a.sub + '/' + sa(n)).blob.size !== a.blob.size) n = a.nome.replace(/(\.[^.]*)?$/, (e => ` (${k++})${e}`)(/\.[^.]*$/.exec(a.nome) || ''));
+      if (!v.has(a.sub + '/' + sa(n))) { a.final = n; v.set(a.sub + '/' + sa(n), a); }
+    });
+    return [...v.values()];
+  }
+
+  // ── Leitura dos documentos (mesma leitura do "Documentos do processo") ──
+  async function lerDocs(it) {
+    const vez = it.vez = (it.vez || 0) + 1, todos = arquivos(it), xml = todos.some(a => a.sub === SUBS[3] && ext(a.nome) === 'xml');
+    let l = todos.filter(a => v2DocSugerido({ name: a.nome, _pasta: a.sub }) || (!xml && a.sub === SUBS[3] && ext(a.nome) === 'pdf')).filter(a => !/^(rar|zip|docx?)$/.test(ext(a.nome)));
+    const ia = !!getGeminiKey(); it.semIA = ia ? 0 : l.filter(a => ext(a.nome) !== 'xml').length; if (!ia) l = l.filter(a => ext(a.nome) === 'xml');
+    l = l.slice(0, 20); let p = 0; it.lendo = l.filter(a => !a.dados).length; pintarAb();
+    await Promise.all([0, 1, 2].map(async () => { while (p < l.length) { const a = l[p++]; if (a.dados) continue; try { a.dados = await v2LerDocumento(a.nome, a.blob.type, a.blob); a.erro = ''; } catch (e) { a.erro = e.message; } if (it.vez === vez) { it.lendo--; pintarAb(); } } }));
+    if (it.vez !== vez) return it.leitura;
+    it.lidos = l; it.lendo = 0;
+    if (ab && ab.its.includes(it)) { await chutarDestino(ab); pintarAb(); }
+  }
+  const nomePlanilha = p => { const c = {}; (relRegistros || []).forEach(r => { const n = String(r.cliente || '').trim(); if (n && so(n).includes(so(p))) c[n] = (c[n] || 0) + 1; }); return v2TopValores(c, 1)[0] || p; };
+  function camposDe(it) {
+    const docs = (it.lidos || []).filter(a => a.dados).map(a => Object.assign({ __nome: a.nome }, a.dados)), m = ab.dest;
+    let P = v2Consolidar(docs, null);
+    if (!P.cliente || !/^CNPJ/.test(P.cliente.fonte)) {
+      const nome = m.cliente ? nomePlanilha(m.cliente) : P.cliente ? P.cliente.valor : '', cnpj = P.cnpj;
+      P = v2Consolidar(docs.map(d => Object.assign({}, d, { cnpj_cliente: null })), { cliente: nome });
+      if (nome) P.cliente = { valor: nome, fonte: 'pasta do cliente' }; if (cnpj) P.cnpj = cnpj;
+    }
+    if (m.local && P.cliente) { // coleta: o que a planilha já usa para este cliente NESTE local
+      const ig = (a, b) => { a = so(a); b = so(b); return a && b && (a.includes(b) || b.includes(a)); };
+      const ps = (relRegistros || []).filter(r => relNormStatus(r.cliente) === relNormStatus(P.cliente.valor) && ig(v2Val(r, 'LOCAL\nCOLETA'), m.local));
+      [['localColeta', 'LOCAL\nCOLETA'], ['origem', 'ORIGEM'], ['categoria', 'CATEGORIA'], ['tipoCarga', 'TIPO DE CARGA']].forEach(([c, cab]) => {
+        if (P[c] && !P[c].historico) return; const n = {}; ps.forEach(r => { const v = String(v2Val(r, cab) || '').trim(); if (v) n[v] = (n[v] || 0) + 1; });
+        const v = v2TopValores(n, 1)[0]; if (v) P[c] = { valor: v, historico: true, fonte: 'histórico em ' + m.local }; else if (c === 'localColeta') P[c] = { valor: m.local, fonte: 'pasta do Drive' }; else if (c === 'origem') delete P[c];
+      });
+    }
+    const val = {}; V2_ORDEM_PROPOSTA.forEach(c => { if (P[c] && P[c].valor) val[c] = P[c].valor; });
+    if (it.a) { const g = cx; cx = { i: null, r: null, ref: it.ref, a: it.a }; try { propostas().forEach(p => { if (p.alerta !== 2 || /valmet/i.test(val.cliente || '')) val[p.c] = p.v; }); } finally { cx = g; } }
+    val.referencia = it.ref; return val;
+  }
+
+  // ── Destino ──
+  async function locaisDe(cli) { // nomes de LOCAL já usados pelo cliente nos últimos meses
+    const p = rz.clientes.find(x => so(x.name) === so(cli)); if (!p) return [];
+    const anos = (await filhos(p.id, rz.drive, true)).filter(x => /^\d{4}$/.test(x.name.trim())).sort((a, b) => b.name - a.name).slice(0, 2), nomes = new Set();
+    for (const a of anos) { const ms = (await filhos(a.id, rz.drive, true)).filter(x => /^\d{1,2}\b/.test(x.name)).sort((x, y) => parseInt(y.name) - parseInt(x.name)).slice(0, 3); for (const x of await Promise.all(ms.map(z => filhos(z.id, rz.drive, true)))) x.forEach(f => { if (!/^\d{1,2}\.\d{1,2}/.test(f.name)) nomes.add(f.name.trim()); }); if (nomes.size) break; }
+    return [...nomes];
+  }
+  async function chutarDestino(meu) {
+    const d = meu.dest, ass = meu.its.flatMap(i => i.msgs || []).filter(m => !m.fora).map(m => m.assunto), pal = ' ' + sa(ass.join(' ')).replace(/[^a-z0-9]+/g, ' ') + ' ';
+    if (!d.mexeuCli && !d.cliente) {
+      const dos = rz.clientes.map(c => c.name.trim()).filter(n => so(n) !== 'pinholog'), bate = t => dos.filter(n => t.includes(' ' + sa(n).replace(/[^a-z0-9]+/g, ' ').trim() + ' ')).sort((a, b) => b.length - a.length)[0];
+      const lidos = meu.its.flatMap(i => i.lidos || []).filter(a => a.dados).map(a => a.dados), cnpj = lidos.map(x => v2TopValores(v2ParCliente[v2FmtCnpj(x.cnpj_cliente)], 1)[0]).find(Boolean);
+      d.cliente = bate(pal) || [cnpj, ...lidos.map(x => x.nome_cliente)].filter(Boolean).map(n => bate(' ' + sa(n).replace(/[^a-z0-9]+/g, ' ') + ' ')).find(Boolean) || '';
+    }
+    if (d.cliente && d.locDe !== d.cliente) { d.locDe = d.cliente; d.locais = []; try { d.locais = await locaisDe(d.cliente); } catch (e) { d.locDe = ''; } }
+    if (!d.mexeuLoc && !d.local && d.locais.length) {
+      const partes = ass.flatMap(a => a.split(/[_\-–|\/:]+/)).map(so);
+      d.local = d.locais.filter(n => partes.includes(so(n)) || (so(n).length >= 5 && partes.some(p => p.includes(so(n))))).sort((a, b) => b.length - a.length)[0] || '';
+    }
+  }
+  const semPasta = () => ab.its.filter(i => !i.ex && !i.id);
+  const refLimpa = it => norm(it.ref);
+  function nomes() {
+    const d = ab.dest, [a, m, dia] = d.data.split('-'), dd = `${dia}.${m}.${a.slice(2)}`, novos = ab.its.filter(i => !i.ex);
+    return { ano: a, mesN: +m, mes: MESES_G[+m], varios: novos.length > 1, proc: novos.length > 1 ? `${dd} - ${novos.length} PROCESSOS` : `${dd} - ${novos.length ? refLimpa(novos[0]) : ''}` };
+  }
+
+  // ── Tela ──
+  window.gmAbrir = function (ref) {
+    const m = v2GarantirModal('modal-gm-ab', 1160); m.style.zIndex = '10012'; if (ab && ab.criando) { m.style.display = 'flex'; return; } ab = null;
+    m.firstElementChild.innerHTML = `
+      <div class="v2-mh"><div><h3>🚀 Abrir processo pela referência</h3><p>Pego os anexos no seu e-mail, monto a pasta no Drive no padrão da equipe, leio os documentos e preencho o processo. Você confere antes de criar.</p></div><button class="v2-x" id="ab-x">✕</button></div>
+      <div class="v2-sec-h"><input type="text" id="ab-in" value="${H(ref || '')}" placeholder="EST0790/26 (vários: separe com vírgula)" aria-label="Referência do processo" style="flex:1;min-width:220px;height:38px;"><button class="btn btn-primary btn-sm" id="ab-ir" style="width:auto;">🔎 Buscar</button></div>
+      <div id="ab-corpo"></div>`;
+    $('ab-x').onclick = () => { m.style.display = 'none'; };
+    $('ab-ir').onclick = buscarAb; $('ab-in').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscarAb(); } };
+    m.style.display = 'flex';
+    if (ref) buscarAb(); else { $('ab-in').focus(); v2CarregarGis().catch(() => {}); }
+  };
+  const acertaRef = r => /^[A-Z]{2,5}\d{6}$/.test(r) ? r.replace(/(\d{2})$/, '/$1') : r; // EST079026 → EST0790/26
+  async function buscarAb() {
+    if (ab && ab.criando) return;
+    const refs = [...new Set(refsDe($('ab-in').value).map(acertaRef))].slice(0, 20); if (!refs.length) { toastMsg('⚠️ Digite a referência do processo.'); return; }
+    const meu = ab = { its: refs.map(ref => ({ ref, alvo: [norm(ref)], msgs: [], anx: [] })), dest: { cliente: '', local: '', data: diaDe(Date.now()), locais: [] }, citadas: [] };
+    const diz = t => { if (ab === meu) $('ab-corpo').innerHTML = `<div class="muted gm-aviso">${H(t)}</div>`; };
+    try {
+      diz('Conectando ao Google…'); await token('drive'); v2DriveToken = tk.t; v2DriveTokenExp = tk.exp; // só na memória
+      diz(refs.length > 1 ? `🔎 Procurando ${refs.length} referências no e-mail e no Drive…` : `🔎 Procurando ${refs[0]} no e-mail e no Drive…`);
+      const guarda = new Map(); await raiz();
+      for (const it of meu.its) {
+        it.msgs = await buscar(it.ref, guarda); if (ab !== meu) return;
+        it.a = it.msgs.length ? analisar(it.msgs, it.ref) : null; it.anx = anexosDe(it);
+        [it.ex, it.linha] = await Promise.all([pastaExistente(it.alvo[0]), naPlanilha(it)]);
+      }
+      const recs = meu.its.map(i => i.a && i.a.papeis.rec).filter(Boolean);
+      if (recs.length) meu.dest.data = diaDe(Math.min(...recs.map(r => r.ms)));
+      const meus = meu.its.map(i => i.alvo[0]), vis = new Set();
+      meu.citadas = recs.flatMap(r => (r.assunto + ' ' + r.proprio).match(REF) || []).map(x => x.toUpperCase().replace(/\s/g, '')).filter(x => !meus.includes(norm(x)) && !vis.has(norm(x)) && vis.add(norm(x)));
+      diz('📎 Baixando os anexos…');
+      const fila = meu.its.flatMap(i => i.anx.filter(x => x.on)); let p = 0;
+      await Promise.all([0, 1, 2].map(async () => { while (p < fila.length) { const x = fila[p++]; try { await abrirAnexo(x); } catch (e) { x.on = false; x.nota = 'não consegui baixar: ' + e.message; } } }));
+      if (ab !== meu) return;
+      await chutarDestino(meu); if (ab !== meu) return;
+      meu.pronto = true; pintarAb(); meu.its.forEach(i => { i.leitura = lerDocs(i); });
+    } catch (e) { if (ab === meu) caixaErro($('ab-corpo'), e, buscarAb); }
+  }
+  // linha da planilha com a mesma referência (para não duplicar) · undefined = não deu para conferir
+  async function naPlanilha(it) {
+    try {
+      const b = it.ref.split('/')[0].replace(/[^A-Z0-9]/g, '');
+      const r = await fetch(`${SB_URL}/rest/v1/relatorios_dados?select=linha,cliente,referencia&origem_planilha=eq.atual&referencia=ilike.*${encodeURIComponent(b)}*`, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store' });
+      return r.ok ? (await r.json()).find(x => refsDe(x.referencia).some(y => norm(y) === it.alvo[0])) || null : undefined;
+    } catch (e) { return undefined; }
+  }
+  const ROT = { cliente: 'Cliente', cnpj: 'CNPJ', volume: 'Volumes', peso: 'Peso', observacaoCarga: 'Medidas', nf: 'Valor NF', blocoNotas: 'Notas', nrContainer: 'Container', origem: 'Origem', localColeta: 'Coleta', destino: 'Destino', localEntrega: 'Entrega', vencimentoArmazenagem: 'Vencimento', dataRecebimento: 'Recebido' };
+  function pintarAb() {
+    const meu = ab, cp = $('ab-corpo'); if (!meu || !meu.pronto || !cp) return;
+    const foco = document.activeElement && document.activeElement.id, d = meu.dest, n = nomes(), novos = meu.its.filter(i => !i.ex);
+    const cartao = (it, k) => {
+      const arq = arquivos(it), por = SUBS.map(s => [s, arq.filter(a => a.sub === s).length]).filter(x => x[1]), val = camposDe(it);
+      const lido = Object.keys(ROT).filter(c => val[c]).map(c => `<span><b>${ROT[c]}:</b> ${H(String(tipoDe(c) === 'date' ? relFormatarDataBR(val[c]) : val[c]).slice(0, 110))}</span>`).join('');
+      const errs = (it.lidos || []).filter(a => a.erro);
+      return `<div class="ab-p"><h4>${H(it.ref)}${it.criado ? '<span class="v2-tag ok">✔ criado na planilha</span>' : it.linha ? `<span class="v2-tag dif">já está na planilha, linha ${H(it.linha.linha)}</span>` : ''}${it.ex ? '<span class="v2-tag hist">já tem pasta</span>' : it.id ? '<span class="v2-tag ok">✔ pasta criada</span>' : ''}</h4>
+        ${it.linha === undefined ? '<p>⚠️ Não consegui conferir se já existe na planilha.</p>' : ''}
+        ${it.ex ? `<p>Pasta: ${H(it.ex.cam)}. Só envio o que ainda não está nela.</p>` : ''}
+        ${!it.msgs.length ? `<p>⚠️ Nenhum e-mail com essa referência em ${H(eu)}.</p>` : !it.anx.length ? '<p>⚠️ Achei a conversa, mas sem documento anexado.</p>' : ''}
+        ${it.anx.map((x, j) => `<label class="ab-x"><input type="checkbox" data-anx="${k},${j}" ${x.on ? 'checked' : ''} ${it.id || meu.criando ? 'disabled' : ''}><span>📎 ${H(x.nome)} <small>${H([x.quem, x.nota || x.aviso].filter(Boolean).join(' · '))}</small></span></label>`).join('')}
+        ${por.length ? `<div class="ab-sub">${arq.length} arquivo(s): ${por.map(x => `${H(x[0])} <b>${x[1]}</b>`).join(' · ')}</div>` : ''}
+        ${it.lendo ? `<p><span class="v2-spin"></span> Lendo ${it.lendo} documento(s)…</p>` : ''}
+        ${it.semIA ? `<p>⚠️ ${it.semIA} documento(s) em PDF não foram lidos: falta a chave do Gemini. <a href="#" data-ia>Configurar</a></p>` : ''}
+        ${errs.length ? `<p>⚠️ Não consegui ler: ${H(errs.map(a => a.nome).join(', '))}.</p>` : ''}
+        ${lido && !it.lendo ? `<div class="ab-lido">${lido}</div>` : ''}
+        ${it.id && !it.linha && !it.criado && !meu.criando ? `<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" data-form="${k}" style="width:auto;">➕ Abrir o formulário deste processo</button></div>` : ''}
+        ${it.id ? `<p><a href="https://drive.google.com/drive/folders/${it.id}" target="_blank" rel="noopener">📁 Ver a pasta no Drive ↗</a></p>` : ''}</div>`;
+    };
+    const cliNovo = d.cliente && !rz.clientes.some(c => so(c.name) === so(d.cliente)), locNovo = d.local && d.locais.length && !d.locais.some(x => so(x) === so(d.local));
+    const falta = meu.its.some(i => !i.id), abreForm = meu.its.some(i => !i.linha);
+    cp.innerHTML = `${meu.citadas.length && !meu.criando && falta ? `<div class="gm-junto"><span>O mesmo e-mail também traz <b>${H(meu.citadas.join(', '))}</b>.</span><button class="btn btn-primary btn-sm" id="ab-todos">Abrir todos juntos</button></div>` : ''}
+      <div class="gm-grid"><div>${meu.its.map(cartao).join('')}</div>
+      <div>${novos.length ? `<div class="ab-p"><h4>📁 Pasta no Drive</h4><div class="ab-d">
+          <label>Cliente<input type="text" id="ab-cli" list="ab-l1" value="${H(d.cliente)}" placeholder="Nome da pasta do cliente"></label><label>Local<input type="text" id="ab-loc" list="ab-l2" value="${H(d.local)}" placeholder="Ex.: PACLOG, TCP"></label>
+          <label>Data<input type="date" id="ab-data" value="${H(d.data)}"></label></div>
+        <datalist id="ab-l1">${rz.clientes.map(c => `<option value="${H(c.name)}">`).join('')}</datalist><datalist id="ab-l2">${d.locais.map(x => `<option value="${H(x)}">`).join('')}</datalist>
+        <div class="ab-cam">${[d.cliente || '(cliente)', n.ano, n.mes, d.local || (d.locais.length || !d.cliente ? '(local)' : ''), n.proc].filter(Boolean).map(H).join(' / ')}${n.varios ? '<br>' + novos.map(i => '└ ' + H(refLimpa(i) + ' - LIBERAÇÃO')).join('<br>') : ''}<br>${n.varios ? '&nbsp;&nbsp;' : ''}└ ${SUBS.map(H).join(' · ')}</div>
+        ${cliNovo ? `<p>⚠️ Não existe pasta de cliente com esse nome. Vou criar <b>${H(limpaNome(d.cliente))}</b>.</p>` : ''}${locNovo ? `<p>⚠️ Local novo para este cliente. Vou criar <b>${H(limpaNome(d.local))}</b>.</p>` : ''}</div>` : ''}
+        <div id="ab-msg" class="gm-tempos" role="status" style="min-height:20px;">${meu.msg || ''}</div></div></div>
+      ${falta ? `<div class="v2-foot"><button class="btn btn-primary" id="ab-ok" ${meu.criando ? 'disabled' : ''}>${novos.length ? '📁 Criar pasta' : '📁 Guardar na pasta'}${abreForm ? ' e abrir o processo' : ' no Drive'}</button></div>` : ''}`;
+    if ($('ab-todos')) $('ab-todos').onclick = () => { $('ab-in').value = meu.its.map(i => i.ref).concat(meu.citadas).join(', '); buscarAb(); };
+    cp.querySelectorAll('[data-ia]').forEach(a => { a.onclick = e => { e.preventDefault(); abrirConfigIA(); }; });
+    cp.querySelectorAll('[data-form]').forEach(b => { b.onclick = () => formulario(meu.its[+b.dataset.form]); });
+    cp.querySelectorAll('[data-anx]').forEach(c => { c.onchange = async () => { const [i, j] = c.dataset.anx.split(',').map(Number), it = meu.its[i], x = it.anx[j]; x.on = c.checked; try { if (x.on) await abrirAnexo(x); } catch (e) { x.on = false; x.nota = 'não consegui baixar: ' + e.message; } pintarAb(); it.leitura = lerDocs(it); }; });
+    const muda = (id, fn) => { if ($(id)) { $(id).disabled = !!meu.criando; $(id).onchange = async e => { fn(e.target.value.trim()); if (id === 'ab-cli') { d.locDe = ''; d.locais = []; if (!d.mexeuLoc) d.local = ''; await chutarDestino(meu); } pintarAb(); }; } };
+    muda('ab-cli', v => { d.mexeuCli = true; d.cliente = v; }); muda('ab-loc', v => { d.mexeuLoc = true; d.local = v; }); muda('ab-data', v => { if (v) d.data = v; });
+    if ($('ab-ok')) $('ab-ok').onclick = criarTudo;
+    if (foco && /^ab-/.test(foco) && $(foco)) $(foco).focus();
+  }
+
+  // ── Cria a pasta, envia os arquivos e abre o formulário ──
+  async function criarTudo() {
+    const meu = ab, d = meu.dest, novos = meu.its.filter(i => !i.ex); if (meu.criando) return;
+    const diz = t => { meu.msg = t; if (ab === meu && $('ab-msg')) $('ab-msg').innerHTML = t; };
+    if (novos.length && !limpaNome(d.cliente)) { diz('⚠️ Escolha a pasta do cliente.'); $('ab-cli').focus(); return; }
+    if (novos.length && d.locais.length && !limpaNome(d.local)) { diz('⚠️ Informe o local (PACLOG, TCP…).'); $('ab-loc').focus(); return; }
+    meu.criando = true; pintarAb();
+    try {
+      await token('drive'); const n = nomes();
+      if (novos.some(i => !i.pasta)) {
+        diz('📁 Montando a pasta no Drive…');
+        let p = await garantir(rz.id, limpaNome(d.cliente)); p = await garantir(p.id, n.ano); p = await garantir(p.id, n.mes, x => parseInt(x.name) === n.mesN && /^\d{1,2}\s*-/.test(x.name));
+        if (limpaNome(d.local)) p = await garantir(p.id, limpaNome(d.local));
+        if (!n.varios) novos[0].pasta = (await garantir(p.id, n.proc)).id;
+        else {
+          if (!meu.grupo) { // "2 PROCESSOS" do mesmo dia pode ser de outro lote: nunca mistura
+            const ja = new Set((await filhos(p.id, rz.drive, true)).map(x => so(x.name))); let nome = n.proc, k = 2; while (ja.has(so(nome))) nome = `${n.proc} (${k++})`;
+            meu.grupo = (await criarPasta(nome, p.id)).id;
+          }
+          for (const it of novos) if (!it.pasta) it.pasta = (await garantir(meu.grupo, refLimpa(it) + ' - LIBERAÇÃO')).id;
+        }
+      }
+      const fila = [], ruins = []; let feitos = 0, ja = 0;
+      for (const it of meu.its) {
+        const pai = it.ex ? it.ex.id : it.pasta, tem = await filhos(pai, rz.drive, true), lista = arquivos(it).filter(a => !a.feito); it.subs = it.subs || {};
+        for (const s of SUBS) if (!it.subs[s] && (!it.ex || lista.some(a => a.sub === s))) it.subs[s] = (tem.find(x => so(x.name) === so(s)) || await criarPasta(s, pai)).id;
+        for (const s of SUBS) { const l = lista.filter(a => a.sub === s); if (!l.length) continue; const la = new Set((await filhos(it.subs[s], rz.drive)).map(x => sa(x.name))); l.forEach(a => { if (la.has(sa(a.final))) { a.feito = true; ja++; } else fila.push([it, a]); }); }
+      }
+      let p = 0; const anda = () => diz(`⬆️ Guardando os documentos: ${feitos} de ${fila.length}…`); if (fila.length) anda();
+      await Promise.all([0, 1, 2].map(async () => { while (p < fila.length) { const [it, a] = fila[p++]; try { await subir(a.final, a.blob.type, a.blob, it.subs[a.sub]); a.feito = true; feitos++; anda(); } catch (e) { ruins.push(a.final + ' (' + e.message + ')'); } } }));
+      if (ruins.length) { meu.criando = false; diz(`⚠️ A pasta foi criada, mas ${ruins.length} arquivo(s) não subiram: ${H(ruins.slice(0, 4).join('; '))}. Clique de novo para enviar só os que faltaram.`); pintarAb(); return; }
+      meu.its.forEach(i => { i.id = i.ex ? i.ex.id : i.pasta; });
+      diz(`✅ Pasta pronta: ${feitos} documento(s) guardado(s)${ja ? `, ${ja} já estava(m) lá` : ''}.`);
+      const prox = meu.its.find(i => !i.linha && !i.criado);
+      if (prox) { const g = meu.msg; diz(g + ' Terminando de ler os documentos…'); await prox.leitura; diz(g); }
+      meu.criando = false; pintarAb();
+      if (prox && ab === meu && $('modal-gm-ab').style.display !== 'none') formulario(prox); else toastMsg('✅ Pasta criada no Drive.');
+    } catch (e) { meu.criando = false; diz('❌ ' + H(e.message) + '. Nada foi apagado; clique de novo para continuar de onde parou.'); pintarAb(); }
+  }
+  function formulario(it) {
+    const val = camposDe(it), aberto = $('modal-rel-editar').style.display === 'flex' && relEdtModo === 'criar' && !ab.its.some(i => i.form);
+    if (aberto) relEdtColetarRascunhoDaAba(); else relAbrirNovoProcesso();
+    Object.keys(val).forEach(c => { if (c === 'referencia' || !String(relEdtRascunho[c] || '').trim()) relEdtRascunho[c] = val[c]; }); // o que a pessoa já digitou fica
+    ab.its.forEach(i => { i.form = i === it; }); relRenderSetorBody(); $('modal-gm-ab').style.display = 'none';
+    const n = Object.keys(val).length; $('edt-msg').innerHTML = `🚀 ${n} campo(s) vieram do e-mail e dos documentos. Confira e clique em <b>Criar processo na planilha</b>.`;
+    toastMsg(`🚀 Pasta pronta e ${n} campo(s) preenchidos. Confira e salve.`);
+  }
+  const _salvar = relSalvarEdicaoOuNovo;
+  relSalvarEdicaoOuNovo = async function () {
+    const it = relEdtModo === 'criar' && ab && ab.its.find(i => i.form), meu = ab;
+    const r = await _salvar.apply(this, arguments);
+    if (it && /^✅/.test($('edt-msg').textContent.trim())) {
+      it.criado = true; it.form = false; const falta = meu.its.filter(i => !i.criado && !i.linha).length;
+      if (falta && ab === meu) { meu.msg = `✅ ${H(it.ref)} criado. Falta(m) ${falta}.`; setTimeout(() => { pintarAb(); $('modal-gm-ab').style.display = 'flex'; }, 1000); }
+    }
+    return r;
+  };
+
   // ── Botões: barra de seleção, ficha e edição ─────────────────────
   const _dock = v2RenderDock;
   v2RenderDock = function () {
@@ -20092,6 +20432,14 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const novo = relEdtModo === 'criar' || !relEdtRegistroAtual; gmLer(novo ? null : relRegistros.indexOf(relEdtRegistroAtual), relEdtRascunho.referencia || '');
     };
     barra.appendChild(b);
+    const cx0 = document.createElement('div'); cx0.className = 'ab-ref';
+    cx0.innerHTML = '<b>🚀 Abrir pela referência</b><input type="text" id="ab-novo" placeholder="EST0790/26" aria-label="Referência do processo novo"><button type="button" class="btn btn-primary btn-sm">Buscar no e-mail e abrir</button>';
+    const vai = () => { if (!$('ab-novo').value.trim()) { $('ab-novo').focus(); return; } gmAbrir($('ab-novo').value.trim()); };
+    cx0.lastChild.onclick = vai; cx0.querySelector('input').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); vai(); } };
+    barra.insertBefore(cx0, barra.firstChild);
+    const _novo = relAbrirNovoProcesso, _edita = relAbrirEditarLinha;
+    relAbrirNovoProcesso = function () { if (ab) ab.its.forEach(i => { i.form = false; }); cx0.style.display = ''; $('ab-novo').value = ''; v2CarregarGis().catch(() => {}); return _novo.apply(this, arguments); };
+    relAbrirEditarLinha = function () { cx0.style.display = 'none'; return _edita.apply(this, arguments); };
   }
 })();
 </script>
