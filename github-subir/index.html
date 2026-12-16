@@ -20095,7 +20095,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   //  da equipe → leitura dos documentos → formulário "Novo processo".
   //  Clientes / CLIENTE / ANO / MM - MÊS / LOCAL / DD.MM.AA - REF / 5 subpastas
   //  Vários: DD.MM.AA - N PROCESSOS / REF - LIBERAÇÃO / 5 subpastas
-  //  Só cria e envia: nunca apaga, move nem substitui arquivo do Drive.
+  //  Vão carregar juntos (mesmo cliente e local): as pastas que já existem
+  //  entram na da carga. Nunca apaga nem substitui arquivo do Drive.
   const SUBS = ['Conhecimentos', 'Documentos de Liberação', 'Invoices', 'Notas Fiscais', 'Packing Lists'];
   const CAMINHO = ['Operacional', 'Rodoviário ELITE', 'Clientes'], DV = 'https://www.googleapis.com/drive/v3/', MP = 'application/vnd.google-apps.folder';
   const so = s => sa(s).replace(/[^a-z0-9]/g, '');
@@ -20122,14 +20123,19 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   const criarPasta = (nome, pai) => dApi('files?supportsAllDrives=true&fields=id,name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nome, mimeType: MP, parents: [pai] }) });
   async function garantir(pai, nome, igual) { const l = await filhos(pai, rz.drive, true); return l.find(x => so(x.name) === so(nome)) || (igual && l.find(igual)) || criarPasta(nome, pai); }
   // o processo já tem pasta dentro de "Clientes"? (outros setores também têm pastas com a mesma referência)
+  const ehCarga = n => /\d+\s+PROCESSOS?\b/i.test(n);
   async function pastaExistente(ch) {
-    const l = (await dApi('files?' + new URLSearchParams({ q: `mimeType='${MP}' and trashed=false and name contains '${ch}'`, corpora: 'drive', driveId: rz.drive, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true', pageSize: '30', fields: 'files(id,name,parents)' }))).files || [];
+    const l = (await dApi('files?' + new URLSearchParams({ q: `mimeType='${MP}' and trashed=false and name contains '${ch}'`, corpora: 'drive', driveId: rz.drive, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true', pageSize: '30', fields: 'files(id,name,parents)' }))).files || [], r = [];
     for (const p of l.filter(x => norm(x.name).includes(ch))) {
-      const cam = [p.name]; let pai = (p.parents || [])[0];
-      for (let k = 0; pai && k < 8; k++) { if (pai === rz.id) return { id: p.id, nome: p.name, cam: cam.join(' / ') }; const x = await dApi(`files/${pai}?supportsAllDrives=true&fields=id,name,parents`); cam.unshift(x.name); pai = (x.parents || [])[0]; }
+      const cam = [p]; let pai = (p.parents || [])[0];
+      for (let k = 0; pai && k < 8; k++) { if (pai === rz.id) { r.push(cam); break; } const x = await dApi(`files/${pai}?supportsAllDrives=true&fields=id,name,parents`); cam.unshift(x); pai = (x.parents || [])[0]; }
     }
-    return null;
+    const c = r.sort((a, b) => a.length - b.length)[0]; if (!c) return null; // a mais de fora é a do processo
+    const p = c[c.length - 1], g = c.slice(0, -1).reverse().find(x => ehCarga(x.name)), m = c.findIndex((x, i) => i && /^\d{1,2}\s*-\s*\D/.test(x.name)), l0 = m > 0 && c[m + 1];
+    return { id: p.id, nome: p.name, pai: (p.parents || [])[0], cam: c.map(x => x.name), grupo: g ? { id: g.id, nome: g.name } : null,
+      varios: new Set((norm(p.name.replace(/^[\d.]+\s*-/, '')).match(/[A-Z]{2,5}\d{6}/g) || [])).size > 1, cli: c[0].name, loc: l0 && l0 !== p && l0 !== g && !/^\d{1,2}\.\d{1,2}/.test(l0.name) ? l0.name : '' };
   }
+  const mudarPasta = (id, nome, de, para) => dApi(`files/${id}?supportsAllDrives=true&fields=id,name,parents${para ? `&addParents=${para}&removeParents=${de}` : ''}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nome }) });
   async function subir(nome, mime, blob, pai) {
     const l = 'ar' + Math.random().toString(36).slice(2) + Date.now();
     const corpo = new Blob([`--${l}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nome, parents: [pai] })}\r\n--${l}\r\nContent-Type: ${mime}\r\n\r\n`, blob, `\r\n--${l}--`]);
@@ -20210,7 +20216,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
   const nomePlanilha = p => { const c = {}; (relRegistros || []).forEach(r => { const n = String(r.cliente || '').trim(); if (n && so(n).includes(so(p))) c[n] = (c[n] || 0) + 1; }); return v2TopValores(c, 1)[0] || p; };
   function camposDe(it) {
-    const docs = (it.lidos || []).filter(a => a.dados).map(a => Object.assign({ __nome: a.nome }, a.dados)), m = ab.dest;
+    const docs = (it.lidos || []).filter(a => a.dados).map(a => Object.assign({ __nome: a.nome }, a.dados)), m = { cliente: it.cli, local: it.loc };
     let P = v2Consolidar(docs, null);
     if (!P.cliente || !/^CNPJ/.test(P.cliente.fonte)) {
       const nome = m.cliente ? nomePlanilha(m.cliente) : P.cliente ? P.cliente.valor : '', cnpj = P.cnpj;
@@ -20237,55 +20243,81 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     for (const a of anos) { const ms = (await filhos(a.id, rz.drive, true)).filter(x => /^\d{1,2}\b/.test(x.name)).sort((x, y) => parseInt(y.name) - parseInt(x.name)).slice(0, 3); for (const x of await Promise.all(ms.map(z => filhos(z.id, rz.drive, true)))) x.forEach(f => { if (!/^\d{1,2}\.\d{1,2}/.test(f.name)) nomes.add(f.name.trim()); }); if (nomes.size) break; }
     return [...nomes];
   }
-  async function chutarDestino(meu) {
-    const d = meu.dest, ass = meu.its.flatMap(i => i.msgs || []).filter(m => !m.fora).map(m => m.assunto), pal = ' ' + sa(ass.join(' ')).replace(/[^a-z0-9]+/g, ' ') + ' ';
-    if (!d.mexeuCli && !d.cliente) {
-      const dos = rz.clientes.map(c => c.name.trim()).filter(n => so(n) !== 'pinholog'), bate = t => dos.filter(n => t.includes(' ' + sa(n).replace(/[^a-z0-9]+/g, ' ').trim() + ' ')).sort((a, b) => b.length - a.length)[0];
-      const lidos = meu.its.flatMap(i => i.lidos || []).filter(a => a.dados).map(a => a.dados), cnpj = lidos.map(x => v2TopValores(v2ParCliente[v2FmtCnpj(x.cnpj_cliente)], 1)[0]).find(Boolean);
-      d.cliente = bate(pal) || [cnpj, ...lidos.map(x => x.nome_cliente)].filter(Boolean).map(n => bate(' ' + sa(n).replace(/[^a-z0-9]+/g, ' ') + ' ')).find(Boolean) || '';
+  async function chutarDestino(meu) { // cada processo tem o seu cliente e o seu local
+    const palavras = t => ' ' + sa(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' ', dos = rz.clientes.map(c => c.name.trim()).filter(n => so(n) !== 'pinholog');
+    const bate = t => dos.filter(n => palavras(t).includes(palavras(n))).sort((a, b) => b.length - a.length)[0];
+    for (const it of meu.its) {
+      const ass = (it.msgs || []).filter(m => !m.fora).map(m => m.assunto), reg = it.reg || {};
+      if (it.ex) { it.cli = it.ex.cli; it.loc = it.ex.loc; continue; }
+      if (!it.mCli && !it.cli) {
+        const lidos = (it.lidos || []).filter(a => a.dados).map(a => a.dados), cnpj = lidos.map(x => v2TopValores(v2ParCliente[v2FmtCnpj(x.cnpj_cliente)], 1)[0]);
+        it.cli = bate(ass.join(' ')) || [reg.cliente, ...cnpj, ...lidos.map(x => x.nome_cliente)].filter(Boolean).map(bate).find(Boolean) || '';
+      }
+      const k = so(it.cli); if (k && !meu.locs[k]) { try { meu.locs[k] = await locaisDe(it.cli); } catch (e) { /* tenta na próxima */ } }
+      if (!it.mLoc && !it.loc && k) {
+        const partes = ass.flatMap(a => a.split(/[_\-–|\/:]+/)).concat(reg.localColeta || (reg._todos ? relTodosBuscar(reg._todos, 'LOCAL\nCOLETA') : '') || '').map(so);
+        it.loc = (meu.locs[k] || []).filter(n => partes.includes(so(n)) || (so(n).length >= 5 && partes.some(p => p.includes(so(n))))).sort((a, b) => b.length - a.length)[0] || '';
+      }
     }
-    if (d.cliente && d.locDe !== d.cliente) { d.locDe = d.cliente; d.locais = []; try { d.locais = await locaisDe(d.cliente); } catch (e) { d.locDe = ''; } }
-    if (!d.mexeuLoc && !d.local && d.locais.length) {
-      const partes = ass.flatMap(a => a.split(/[_\-–|\/:]+/)).map(so);
-      d.local = d.locais.filter(n => partes.includes(so(n)) || (so(n).length >= 5 && partes.some(p => p.includes(so(n))))).sort((a, b) => b.length - a.length)[0] || '';
-    }
+    for (const g of grupos(meu)) if (g.cli && !(g.kc in meu.cargas) && g.its.some(i => !i.ex || !i.ex.grupo)) { try { meu.cargas[g.kc] = await cargasDe(g); } catch (e) { /* sem a lista, segue com pasta nova */ } }
   }
-  const semPasta = () => ab.its.filter(i => !i.ex && !i.id);
-  const refLimpa = it => norm(it.ref);
-  function nomes() {
-    const d = ab.dest, [a, m, dia] = d.data.split('-'), dd = `${dia}.${m}.${a.slice(2)}`, novos = ab.its.filter(i => !i.ex);
-    return { ano: a, mesN: +m, mes: MESES_G[+m], varios: novos.length > 1, proc: novos.length > 1 ? `${dd} - ${novos.length} PROCESSOS` : `${dd} - ${novos.length ? refLimpa(novos[0]) : ''}` };
+  const partesData = iso => { const [a, m, d] = iso.split('-'); return { ano: a, n: +m, mes: MESES_G[+m], dd: `${d}.${m}.${a.slice(2)}` }; };
+  async function achar(g) { // pasta do LOCAL (sem criar nada)
+    const t = partesData(g.data), c = rz.clientes.find(x => so(x.name) === so(g.cli)); let p = c;
+    for (const f of [x => so(x.name) === t.ano, x => parseInt(x.name) === t.n && /^\d{1,2}\s*-/.test(x.name), g.loc && (x => so(x.name) === so(g.loc))].filter(Boolean)) { if (!p) return null; p = (await filhos(p.id, rz.drive, true)).find(f); }
+    return p || null;
   }
+  async function cargasDe(g) { const p = await achar(g); return p ? (await filhos(p.id, rz.drive, true)).filter(x => ehCarga(x.name)).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 8).map(x => ({ id: x.id, nome: x.name })) : []; }
+  // quem vai junto: mesmo cliente E mesmo local. Cliente diferente nunca divide pasta.
+  function grupos(meu) {
+    const gs = [];
+    meu.its.forEach(it => { const key = so(it.cli) + '|' + so(it.loc); let g = gs.find(x => x.key === key); if (!g) gs.push(g = { key, cli: it.cli || '', loc: it.loc || '', its: [] }); g.its.push(it); });
+    gs.forEach(g => {
+      g.data = meu.datas[g.key] || g.its.map(i => i.dia).sort().pop(); g.kc = g.key + '|' + g.data.slice(0, 7);
+      const ja = [...new Map(g.its.filter(i => i.ex && i.ex.grupo).map(i => [i.ex.grupo.id, i.ex.grupo])).values()], esc = (meu.cargas[g.kc] || []).find(x => x.id === meu.sel[g.key]);
+      g.quer = !!g.cli && g.its.length > 1 && !meu.sep[g.key]; g.conflito = g.quer && ja.length > 1 ? ja : null;
+      g.entram = g.its.filter(i => !i.ex || (!i.ex.grupo && !i.ex.varios));
+      g.carga = g.conflito ? null : (g.quer && ja[0]) || (ja.length ? null : esc) || null;
+      g.junta = !g.conflito && g.entram.length > 0 && !!(g.carga || (g.quer && g.entram.length > 1));
+      g.mover = g.junta ? g.entram.filter(i => i.ex) : []; g.novos = g.its.filter(i => !i.ex);
+    });
+    return gs;
+  }
+  const refLimpa = it => norm(it.ref), nomeDentro = it => refLimpa(it) + ' - LIBERAÇÃO';
 
   // ── Tela ──
-  window.gmAbrir = function (ref) {
-    const m = v2GarantirModal('modal-gm-ab', 1160); m.style.zIndex = '10012'; if (ab && ab.criando) { m.style.display = 'flex'; return; } ab = null;
+  // op.regs: processos já abertos, marcados na tela → só arruma as pastas
+  window.gmAbrir = function (ref, op) {
+    const m = v2GarantirModal('modal-gm-ab', 1160), regs = (op || {}).regs; m.style.zIndex = '10012'; if (ab && ab.criando) { m.style.display = 'flex'; return; } ab = null;
     m.firstElementChild.innerHTML = `
-      <div class="v2-mh"><div><h3>🚀 Abrir processo pela referência</h3><p>Pego os anexos no seu e-mail, monto a pasta no Drive no padrão da equipe, leio os documentos e preencho o processo. Você confere antes de criar.</p></div><button class="v2-x" id="ab-x">✕</button></div>
+      <div class="v2-mh"><div><h3>${regs ? '📁 Pasta da carga' : '🚀 Abrir processo pela referência'}</h3><p>${regs ? 'Junto numa pasta só os processos que vão carregar juntos. Clientes diferentes ficam cada um na sua pasta.' : 'Pego os anexos no seu e-mail, monto a pasta no Drive no padrão da equipe, leio os documentos e preencho o processo. Você confere antes de criar.'}</p></div><button class="v2-x" id="ab-x">✕</button></div>
       <div class="v2-sec-h"><input type="text" id="ab-in" value="${H(ref || '')}" placeholder="EST0790/26 (vários: separe com vírgula)" aria-label="Referência do processo" style="flex:1;min-width:220px;height:38px;"><button class="btn btn-primary btn-sm" id="ab-ir" style="width:auto;">🔎 Buscar</button></div>
       <div id="ab-corpo"></div>`;
+    const buscarAb = () => buscarRefs(regs);
     $('ab-x').onclick = () => { m.style.display = 'none'; };
     $('ab-ir').onclick = buscarAb; $('ab-in').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscarAb(); } };
     m.style.display = 'flex';
     if (ref) buscarAb(); else { $('ab-in').focus(); v2CarregarGis().catch(() => {}); }
   };
   const acertaRef = r => /^[A-Z]{2,5}\d{6}$/.test(r) ? r.replace(/(\d{2})$/, '/$1') : r; // EST079026 → EST0790/26
-  async function buscarAb() {
+  async function buscarRefs(regs) {
     if (ab && ab.criando) return;
-    const refs = [...new Set(refsDe($('ab-in').value).map(acertaRef))].slice(0, 20); if (!refs.length) { toastMsg('⚠️ Digite a referência do processo.'); return; }
-    const meu = ab = { its: refs.map(ref => ({ ref, alvo: [norm(ref)], msgs: [], anx: [] })), dest: { cliente: '', local: '', data: diaDe(Date.now()), locais: [] }, citadas: [] };
+    const refs = [...new Set(refsDe($('ab-in').value).map(acertaRef))].slice(0, 40); if (!refs.length) { toastMsg('⚠️ Digite a referência do processo.'); return; }
+    const regDe = ref => (regs || []).find(r => refsDe(r.referencia).some(x => norm(x) === norm(ref)));
+    const meu = ab = { its: refs.map(ref => ({ ref, alvo: [norm(ref)], msgs: [], anx: [], cli: '', loc: '', dia: diaDe(Date.now()), reg: regDe(ref) })), locs: {}, cargas: {}, sel: {}, sep: {}, datas: {}, citadas: [], regs };
     const diz = t => { if (ab === meu) $('ab-corpo').innerHTML = `<div class="muted gm-aviso">${H(t)}</div>`; };
     try {
       diz('Conectando ao Google…'); await token('drive'); v2DriveToken = tk.t; v2DriveTokenExp = tk.exp; // só na memória
       diz(refs.length > 1 ? `🔎 Procurando ${refs.length} referências no e-mail e no Drive…` : `🔎 Procurando ${refs[0]} no e-mail e no Drive…`);
       const guarda = new Map(); await raiz();
       for (const it of meu.its) {
-        it.msgs = await buscar(it.ref, guarda); if (ab !== meu) return;
-        it.a = it.msgs.length ? analisar(it.msgs, it.ref) : null; it.anx = anexosDe(it);
-        [it.ex, it.linha] = await Promise.all([pastaExistente(it.alvo[0]), naPlanilha(it)]);
+        [it.ex, it.linha] = await Promise.all([pastaExistente(it.alvo[0]), naPlanilha(it)]); if (ab !== meu) return;
+        if (!regs || !it.ex) { it.msgs = await buscar(it.ref, guarda); it.a = it.msgs.length ? analisar(it.msgs, it.ref) : null; it.anx = anexosDe(it); } // só para arrumar pasta que já existe não precisa do e-mail
+        if (ab !== meu) return;
+        const rec = it.a && it.a.papeis.rec, dt = it.ex && /^(\d\d)\.(\d\d)\.(\d\d)\b/.exec(it.ex.grupo ? it.ex.grupo.nome : it.ex.nome), rd = it.reg && String(v2Val(it.reg, 'DATA DE RECEBIMENTO') || '').slice(0, 10);
+        it.dia = dt ? `20${dt[3]}-${dt[2]}-${dt[1]}` : rec ? diaDe(rec.ms) : /^\d{4}-\d\d-\d\d$/.test(rd || '') ? rd : it.dia;
       }
-      const recs = meu.its.map(i => i.a && i.a.papeis.rec).filter(Boolean);
-      if (recs.length) meu.dest.data = diaDe(Math.min(...recs.map(r => r.ms)));
+      const recs = regs ? [] : meu.its.map(i => i.a && i.a.papeis.rec).filter(Boolean);
       const meus = meu.its.map(i => i.alvo[0]), vis = new Set();
       meu.citadas = recs.flatMap(r => (r.assunto + ' ' + r.proprio).match(REF) || []).map(x => x.toUpperCase().replace(/\s/g, '')).filter(x => !meus.includes(norm(x)) && !vis.has(norm(x)) && vis.add(norm(x)));
       diz('📎 Baixando os anexos…');
@@ -20293,8 +20325,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       await Promise.all([0, 1, 2].map(async () => { while (p < fila.length) { const x = fila[p++]; try { await abrirAnexo(x); } catch (e) { x.on = false; x.nota = 'não consegui baixar: ' + e.message; } } }));
       if (ab !== meu) return;
       await chutarDestino(meu); if (ab !== meu) return;
-      meu.pronto = true; pintarAb(); meu.its.forEach(i => { i.leitura = lerDocs(i); });
-    } catch (e) { if (ab === meu) caixaErro($('ab-corpo'), e, buscarAb); }
+      meu.pronto = true; pintarAb(); meu.its.forEach(i => { i.leitura = regs ? Promise.resolve() : lerDocs(i); });
+    } catch (e) { if (ab === meu) caixaErro($('ab-corpo'), e, () => buscarRefs(regs)); }
   }
   // linha da planilha com a mesma referência (para não duplicar) · undefined = não deu para conferir
   async function naPlanilha(it) {
@@ -20307,67 +20339,94 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   const ROT = { cliente: 'Cliente', cnpj: 'CNPJ', volume: 'Volumes', peso: 'Peso', observacaoCarga: 'Medidas', nf: 'Valor NF', blocoNotas: 'Notas', nrContainer: 'Container', origem: 'Origem', localColeta: 'Coleta', destino: 'Destino', localEntrega: 'Entrega', vencimentoArmazenagem: 'Vencimento', dataRecebimento: 'Recebido' };
   function pintarAb() {
     const meu = ab, cp = $('ab-corpo'); if (!meu || !meu.pronto || !cp) return;
-    const foco = document.activeElement && document.activeElement.id, d = meu.dest, n = nomes(), novos = meu.its.filter(i => !i.ex);
+    const foco = document.activeElement && document.activeElement.id, gs = grupos(meu), reg = meu.regs, de = it => gs.find(g => g.its.includes(it));
     const cartao = (it, k) => {
       const arq = arquivos(it), por = SUBS.map(s => [s, arq.filter(a => a.sub === s).length]).filter(x => x[1]), val = camposDe(it);
       const lido = Object.keys(ROT).filter(c => val[c]).map(c => `<span><b>${ROT[c]}:</b> ${H(String(tipoDe(c) === 'date' ? relFormatarDataBR(val[c]) : val[c]).slice(0, 110))}</span>`).join('');
       const errs = (it.lidos || []).filter(a => a.erro);
       return `<div class="ab-p"><h4>${H(it.ref)}${it.criado ? '<span class="v2-tag ok">✔ criado na planilha</span>' : it.linha ? `<span class="v2-tag dif">já está na planilha, linha ${H(it.linha.linha)}</span>` : ''}${it.ex ? '<span class="v2-tag hist">já tem pasta</span>' : it.id ? '<span class="v2-tag ok">✔ pasta criada</span>' : ''}</h4>
         ${it.linha === undefined ? '<p>⚠️ Não consegui conferir se já existe na planilha.</p>' : ''}
-        ${it.ex ? `<p>Pasta: ${H(it.ex.cam)}. Só envio o que ainda não está nela.</p>` : ''}
-        ${!it.msgs.length ? `<p>⚠️ Nenhum e-mail com essa referência em ${H(eu)}.</p>` : !it.anx.length ? '<p>⚠️ Achei a conversa, mas sem documento anexado.</p>' : ''}
+        ${it.ex ? `<p>Pasta: ${H(it.ex.cam.join(' / '))}.${reg ? '' : ' Só envio o que ainda não está nela.'}</p>` : `<div class="ab-d">
+          <label>Cliente<input type="text" id="ab-cli-${k}" list="ab-l1" value="${H(it.cli)}" placeholder="Nome da pasta do cliente" ${it.pasta || meu.criando ? 'disabled' : ''}></label><label>Local<input type="text" id="ab-loc-${k}" list="ab-l2-${k}" value="${H(it.loc)}" placeholder="Ex.: PACLOG, TCP" ${it.pasta || meu.criando ? 'disabled' : ''}></label></div>
+          <datalist id="ab-l2-${k}">${(meu.locs[so(it.cli)] || []).map(x => `<option value="${H(x)}">`).join('')}</datalist>
+          ${it.cli && !rz.clientes.some(c => so(c.name) === so(it.cli)) ? `<p>⚠️ Não existe pasta de cliente com esse nome. Vou criar <b>${H(limpaNome(it.cli))}</b>.</p>` : ''}${it.loc && (meu.locs[so(it.cli)] || []).length && !meu.locs[so(it.cli)].some(x => so(x) === so(it.loc)) ? `<p>⚠️ Local novo para este cliente. Vou criar <b>${H(limpaNome(it.loc))}</b>.</p>` : ''}`}
+        ${reg && it.ex ? '' : !it.msgs.length ? `<p>⚠️ Nenhum e-mail com essa referência em ${H(eu)}.</p>` : !it.anx.length ? '<p>⚠️ Achei a conversa, mas sem documento anexado.</p>' : ''}
         ${it.anx.map((x, j) => `<label class="ab-x"><input type="checkbox" data-anx="${k},${j}" ${x.on ? 'checked' : ''} ${it.id || meu.criando ? 'disabled' : ''}><span>📎 ${H(x.nome)} <small>${H([x.quem, x.nota || x.aviso].filter(Boolean).join(' · '))}</small></span></label>`).join('')}
         ${por.length ? `<div class="ab-sub">${arq.length} arquivo(s): ${por.map(x => `${H(x[0])} <b>${x[1]}</b>`).join(' · ')}</div>` : ''}
         ${it.lendo ? `<p><span class="v2-spin"></span> Lendo ${it.lendo} documento(s)…</p>` : ''}
         ${it.semIA ? `<p>⚠️ ${it.semIA} documento(s) em PDF não foram lidos: falta a chave do Gemini. <a href="#" data-ia>Configurar</a></p>` : ''}
         ${errs.length ? `<p>⚠️ Não consegui ler: ${H(errs.map(a => a.nome).join(', '))}.</p>` : ''}
-        ${lido && !it.lendo ? `<div class="ab-lido">${lido}</div>` : ''}
-        ${it.id && !it.linha && !it.criado && !meu.criando ? `<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" data-form="${k}" style="width:auto;">➕ Abrir o formulário deste processo</button></div>` : ''}
+        ${lido && !it.lendo && !reg ? `<div class="ab-lido">${lido}</div>` : ''}
+        ${it.id && !reg && !it.linha && !it.criado && !meu.criando ? `<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" data-form="${k}" style="width:auto;">➕ Abrir o formulário deste processo</button></div>` : ''}
         ${it.id ? `<p><a href="https://drive.google.com/drive/folders/${it.id}" target="_blank" rel="noopener">📁 Ver a pasta no Drive ↗</a></p>` : ''}</div>`;
     };
-    const cliNovo = d.cliente && !rz.clientes.some(c => so(c.name) === so(d.cliente)), locNovo = d.local && d.locais.length && !d.locais.some(x => so(x) === so(d.local));
-    const falta = meu.its.some(i => !i.id), abreForm = meu.its.some(i => !i.linha);
+    const falta = meu.its.some(i => !i.id), abreForm = !reg && meu.its.some(i => !i.linha), novos = meu.its.filter(i => !i.ex), move = gs.some(g => g.mover.length), dup = new Set(gs.filter(g => g.cli).map(g => so(g.cli))).size > 1;
+    const quadro = (g, n) => {
+      const t = partesData(g.data), cam = x => [g.cli || '(cliente)', x.ano, x.mes, g.loc || ((meu.locs[so(g.cli)] || []).length || !g.cli ? '(local)' : '')].filter(Boolean).map(H).join(' / '), lista = meu.cargas[g.kc] || [];
+      const dentro = g.entram.map(i => `└ ${H(i.ex ? (/^\d\d\.\d\d\.\d\d\s*-/.test(i.ex.nome) ? nomeDentro(i) : i.ex.nome) : nomeDentro(i))}${i.ex ? ' <b>(vai para dentro)</b>' : ''}`).join('<br>');
+      const corpo = g.conflito ? `<p>⚠️ Estes processos já estão em cargas diferentes: <b>${g.conflito.map(x => H(x.nome)).join('</b> e <b>')}</b>. Não vou mexer nelas.</p>`
+        : g.junta ? `<div class="ab-cam">${g.carga ? cam(t) + ' / ' + H(g.carga.nome) : cam(t) + ' / ' + H(`${t.dd} - ${g.entram.length} PROCESSOS`)}<br>${dentro}</div>`
+        : g.novos.length ? `<div class="ab-cam">${g.novos.map(i => cam(partesData(g.its.length > 1 ? i.dia : g.data)) + ' / ' + H(`${partesData(g.its.length > 1 ? i.dia : g.data).dd} - ${refLimpa(i)}`)).join('<br>')}</div>`
+        : `<p>${g.its.length > 1 && g.its.every(i => i.ex.grupo && i.ex.grupo.id === g.its[0].ex.grupo?.id) ? `✔ Já estão juntos em <b>${H(g.its[0].ex.grupo.nome)}</b>.` : 'A pasta fica como está.'}</p>`;
+      return `<div class="ab-p"><h4>📁 ${H(g.cli || 'Pasta no Drive')}${g.loc ? ' · ' + H(g.loc) : ''}${g.its.length > 1 ? ` · ${g.its.length} processos` : ''}</h4>
+        ${g.cli && g.its.length > 1 && !(g.its.every(i => i.ex && i.ex.grupo)) ? `<label class="ab-x"><input type="checkbox" id="ab-junto-${n}" ${g.quer ? 'checked' : ''} ${meu.criando ? 'disabled' : ''}><span>Vão carregar juntos: uma pasta só</span></label>` : ''}
+        ${g.entram.length && (g.novos.length || g.junta) ? `<div class="ab-d">${g.junta && g.carga ? '' : `<label>Data<input type="date" id="ab-data-${n}" value="${H(g.data)}" ${meu.criando || (g.its.length > 1 && !g.junta) ? 'disabled' : ''}></label>`}${lista.length && !g.its.some(i => i.ex && i.ex.grupo) ? `<label>Carga<select id="ab-carga-${n}" ${meu.criando ? 'disabled' : ''} style="width:100%;height:38px;margin-top:4px;"><option value="">Pasta nova</option>${lista.map(x => `<option value="${x.id}" ${g.carga && g.carga.id === x.id ? 'selected' : ''}>Entrar em ${H(x.nome)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+        ${corpo}</div>`;
+    };
+    const faz = novos.length || move || meu.its.some(i => arquivos(i).length);
     cp.innerHTML = `${meu.citadas.length && !meu.criando && falta ? `<div class="gm-junto"><span>O mesmo e-mail também traz <b>${H(meu.citadas.join(', '))}</b>.</span><button class="btn btn-primary btn-sm" id="ab-todos">Abrir todos juntos</button></div>` : ''}
+      ${dup ? '<div class="gm-junto"><span>São clientes diferentes: cada um fica na pasta do seu cliente.</span></div>' : ''}
       <div class="gm-grid"><div>${meu.its.map(cartao).join('')}</div>
-      <div>${novos.length ? `<div class="ab-p"><h4>📁 Pasta no Drive</h4><div class="ab-d">
-          <label>Cliente<input type="text" id="ab-cli" list="ab-l1" value="${H(d.cliente)}" placeholder="Nome da pasta do cliente"></label><label>Local<input type="text" id="ab-loc" list="ab-l2" value="${H(d.local)}" placeholder="Ex.: PACLOG, TCP"></label>
-          <label>Data<input type="date" id="ab-data" value="${H(d.data)}"></label></div>
-        <datalist id="ab-l1">${rz.clientes.map(c => `<option value="${H(c.name)}">`).join('')}</datalist><datalist id="ab-l2">${d.locais.map(x => `<option value="${H(x)}">`).join('')}</datalist>
-        <div class="ab-cam">${[d.cliente || '(cliente)', n.ano, n.mes, d.local || (d.locais.length || !d.cliente ? '(local)' : ''), n.proc].filter(Boolean).map(H).join(' / ')}${n.varios ? '<br>' + novos.map(i => '└ ' + H(refLimpa(i) + ' - LIBERAÇÃO')).join('<br>') : ''}<br>${n.varios ? '&nbsp;&nbsp;' : ''}└ ${SUBS.map(H).join(' · ')}</div>
-        ${cliNovo ? `<p>⚠️ Não existe pasta de cliente com esse nome. Vou criar <b>${H(limpaNome(d.cliente))}</b>.</p>` : ''}${locNovo ? `<p>⚠️ Local novo para este cliente. Vou criar <b>${H(limpaNome(d.local))}</b>.</p>` : ''}</div>` : ''}
+      <div><datalist id="ab-l1">${rz.clientes.map(c => `<option value="${H(c.name)}">`).join('')}</datalist>${gs.map(quadro).join('')}
+        ${novos.length ? `<p class="muted" style="font-size:12px;line-height:1.5;margin:0 4px 8px;">Cada processo novo recebe as subpastas ${SUBS.map(H).join(', ')}, com os arquivos já fora do .zip.</p>` : ''}
         <div id="ab-msg" class="gm-tempos" role="status" style="min-height:20px;">${meu.msg || ''}</div></div></div>
-      ${falta ? `<div class="v2-foot"><button class="btn btn-primary" id="ab-ok" ${meu.criando ? 'disabled' : ''}>${novos.length ? '📁 Criar pasta' : '📁 Guardar na pasta'}${abreForm ? ' e abrir o processo' : ' no Drive'}</button></div>` : ''}`;
-    if ($('ab-todos')) $('ab-todos').onclick = () => { $('ab-in').value = meu.its.map(i => i.ref).concat(meu.citadas).join(', '); buscarAb(); };
+      ${falta && (faz || abreForm) ? `<div class="v2-foot"><button class="btn btn-primary" id="ab-ok" ${meu.criando ? 'disabled' : ''}>${!novos.length && move ? '📁 Juntar as pastas' : novos.length ? '📁 Criar pasta' : '📁 Guardar na pasta'}${abreForm ? ' e abrir o processo' : !novos.length && move ? '' : ' no Drive'}</button></div>` : ''}`;
+    if ($('ab-todos')) $('ab-todos').onclick = () => { $('ab-in').value = meu.its.map(i => i.ref).concat(meu.citadas).join(', '); buscarRefs(); };
     cp.querySelectorAll('[data-ia]').forEach(a => { a.onclick = e => { e.preventDefault(); abrirConfigIA(); }; });
     cp.querySelectorAll('[data-form]').forEach(b => { b.onclick = () => formulario(meu.its[+b.dataset.form]); });
     cp.querySelectorAll('[data-anx]').forEach(c => { c.onchange = async () => { const [i, j] = c.dataset.anx.split(',').map(Number), it = meu.its[i], x = it.anx[j]; x.on = c.checked; try { if (x.on) await abrirAnexo(x); } catch (e) { x.on = false; x.nota = 'não consegui baixar: ' + e.message; } pintarAb(); it.leitura = lerDocs(it); }; });
-    const muda = (id, fn) => { if ($(id)) { $(id).disabled = !!meu.criando; $(id).onchange = async e => { fn(e.target.value.trim()); if (id === 'ab-cli') { d.locDe = ''; d.locais = []; if (!d.mexeuLoc) d.local = ''; await chutarDestino(meu); } pintarAb(); }; } };
-    muda('ab-cli', v => { d.mexeuCli = true; d.cliente = v; }); muda('ab-loc', v => { d.mexeuLoc = true; d.local = v; }); muda('ab-data', v => { if (v) d.data = v; });
+    const liga = (id, fn) => { if ($(id)) $(id).onchange = async e => { fn(e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim()); await chutarDestino(meu); pintarAb(); }; };
+    meu.its.forEach((it, k) => {
+      liga('ab-cli-' + k, v => { it.mCli = true; it.cli = v; if (!it.mLoc) it.loc = ''; meu.its.forEach(o => { if (!o.ex && !o.mCli && !o.cli) o.cli = v; }); });
+      liga('ab-loc-' + k, v => { it.mLoc = true; it.loc = v; meu.its.forEach(o => { if (!o.ex && !o.mLoc && !o.loc && so(o.cli) === so(it.cli)) o.loc = v; }); });
+    });
+    gs.forEach((g, n) => { liga('ab-data-' + n, v => { if (v) meu.datas[g.key] = v; }); liga('ab-junto-' + n, v => { meu.sep[g.key] = !v; }); liga('ab-carga-' + n, v => { meu.sel[g.key] = v; }); });
     if ($('ab-ok')) $('ab-ok').onclick = criarTudo;
     if (foco && /^ab-/.test(foco) && $(foco)) $(foco).focus();
   }
 
   // ── Cria a pasta, envia os arquivos e abre o formulário ──
   async function criarTudo() {
-    const meu = ab, d = meu.dest, novos = meu.its.filter(i => !i.ex); if (meu.criando) return;
+    const meu = ab; if (meu.criando) return;
     const diz = t => { meu.msg = t; if (ab === meu && $('ab-msg')) $('ab-msg').innerHTML = t; };
-    if (novos.length && !limpaNome(d.cliente)) { diz('⚠️ Escolha a pasta do cliente.'); $('ab-cli').focus(); return; }
-    if (novos.length && d.locais.length && !limpaNome(d.local)) { diz('⚠️ Informe o local (PACLOG, TCP…).'); $('ab-loc').focus(); return; }
-    meu.criando = true; pintarAb();
+    for (const it of meu.its) if (!it.ex) {
+      const k = meu.its.indexOf(it);
+      if (!limpaNome(it.cli)) { diz(`⚠️ Escolha a pasta do cliente do ${H(it.ref)}.`); $('ab-cli-' + k).focus(); return; }
+      if ((meu.locs[so(it.cli)] || []).length && !limpaNome(it.loc)) { diz(`⚠️ Informe o local do ${H(it.ref)} (PACLOG, TCP…).`); $('ab-loc-' + k).focus(); return; }
+    }
+    const gs = grupos(meu); if (gs.some(g => g.conflito && g.novos.length)) { diz('⚠️ Há processos em cargas diferentes. Desmarque “Vão carregar juntos” para continuar.'); return; }
+    meu.criando = true; pintarAb(); let juntos = 0;
     try {
-      await token('drive'); const n = nomes();
-      if (novos.some(i => !i.pasta)) {
-        diz('📁 Montando a pasta no Drive…');
-        let p = await garantir(rz.id, limpaNome(d.cliente)); p = await garantir(p.id, n.ano); p = await garantir(p.id, n.mes, x => parseInt(x.name) === n.mesN && /^\d{1,2}\s*-/.test(x.name));
-        if (limpaNome(d.local)) p = await garantir(p.id, limpaNome(d.local));
-        if (!n.varios) novos[0].pasta = (await garantir(p.id, n.proc)).id;
-        else {
-          if (!meu.grupo) { // "2 PROCESSOS" do mesmo dia pode ser de outro lote: nunca mistura
-            const ja = new Set((await filhos(p.id, rz.drive, true)).map(x => so(x.name))); let nome = n.proc, k = 2; while (ja.has(so(nome))) nome = `${n.proc} (${k++})`;
-            meu.grupo = (await criarPasta(nome, p.id)).id;
-          }
-          for (const it of novos) if (!it.pasta) it.pasta = (await garantir(meu.grupo, refLimpa(it) + ' - LIBERAÇÃO')).id;
+      await token('drive'); diz('📁 Montando a pasta no Drive…');
+      const local = async (g, iso) => {
+        const t = partesData(iso); let p = await garantir(rz.id, limpaNome(g.cli)); p = await garantir(p.id, t.ano); p = await garantir(p.id, t.mes, x => parseInt(x.name) === t.n && /^\d{1,2}\s*-/.test(x.name));
+        return limpaNome(g.loc) ? garantir(p.id, limpaNome(g.loc)) : p;
+      };
+      meu.feitas = meu.feitas || {};
+      for (const g of gs) {
+        if (!g.junta) { for (const it of g.novos) if (!it.pasta) { const iso = g.its.length > 1 ? it.dia : g.data; it.pasta = (await garantir((await local(g, iso)).id, `${partesData(iso).dd} - ${refLimpa(it)}`)).id; } continue; }
+        let c = g.carga || meu.feitas[g.key];
+        if (!c) { // "2 PROCESSOS" do mesmo dia pode ser de outra carga: nunca mistura sozinho
+          const p = await local(g, g.data), base = `${partesData(g.data).dd} - ${g.entram.length} PROCESSOS`, ja = new Set((await filhos(p.id, rz.drive, true)).map(x => so(x.name))); let nome = base, k = 2; while (ja.has(so(nome))) nome = `${base} (${k++})`;
+          c = meu.feitas[g.key] = { id: (await criarPasta(nome, p.id)).id, nome };
         }
+        for (const it of g.entram) {
+          if (!it.ex) { if (!it.pasta) it.pasta = (await garantir(c.id, nomeDentro(it))).id; continue; }
+          const nome = /^\d\d\.\d\d\.\d\d\s*-/.test(it.ex.nome) ? nomeDentro(it) : it.ex.nome;
+          await mudarPasta(it.ex.id, nome, it.ex.pai, c.id); it.ex.cam = it.ex.cam.slice(0, -1).concat(c.nome, nome); it.ex.pai = c.id; it.ex.nome = nome; it.ex.grupo = { id: c.id, nome: c.nome }; juntos++;
+        }
+        const q = (await filhos(c.id, rz.drive, true)).filter(x => /[A-Z]{2,5}\d{5,6}|\d{6,}/.test(norm(x.name))).length, certo = c.nome.replace(/\d+(\s+PROCESSOS?\b)/i, q + '$1'); // a carga cresceu: acerta o número
+        if (q > 1 && certo !== c.nome) { await mudarPasta(c.id, certo); meu.its.forEach(i => { if (i.ex && i.ex.grupo && i.ex.grupo.id === c.id) { i.ex.grupo.nome = certo; i.ex.cam = i.ex.cam.map(x => x === c.nome ? certo : x); } }); c.nome = certo; }
       }
       const fila = [], ruins = []; let feitos = 0, ja = 0;
       for (const it of meu.its) {
@@ -20379,11 +20438,11 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       await Promise.all([0, 1, 2].map(async () => { while (p < fila.length) { const [it, a] = fila[p++]; try { await subir(a.final, a.blob.type, a.blob, it.subs[a.sub]); a.feito = true; feitos++; anda(); } catch (e) { ruins.push(a.final + ' (' + e.message + ')'); } } }));
       if (ruins.length) { meu.criando = false; diz(`⚠️ A pasta foi criada, mas ${ruins.length} arquivo(s) não subiram: ${H(ruins.slice(0, 4).join('; '))}. Clique de novo para enviar só os que faltaram.`); pintarAb(); return; }
       meu.its.forEach(i => { i.id = i.ex ? i.ex.id : i.pasta; });
-      diz(`✅ Pasta pronta: ${feitos} documento(s) guardado(s)${ja ? `, ${ja} já estava(m) lá` : ''}.`);
-      const prox = meu.its.find(i => !i.linha && !i.criado);
+      diz(`✅ ${juntos ? `${juntos} pasta(s) juntada(s)` : 'Pasta pronta'}${feitos || !juntos ? `: ${feitos} documento(s) guardado(s)` : ''}${ja ? `, ${ja} já estava(m) lá` : ''}.`);
+      const prox = !meu.regs && meu.its.find(i => !i.linha && !i.criado);
       if (prox) { const g = meu.msg; diz(g + ' Terminando de ler os documentos…'); await prox.leitura; diz(g); }
       meu.criando = false; pintarAb();
-      if (prox && ab === meu && $('modal-gm-ab').style.display !== 'none') formulario(prox); else toastMsg('✅ Pasta criada no Drive.');
+      if (prox && ab === meu && $('modal-gm-ab').style.display !== 'none') formulario(prox); else toastMsg(juntos ? '✅ Pastas juntadas no Drive.' : '✅ Pasta pronta no Drive.');
     } catch (e) { meu.criando = false; diz('❌ ' + H(e.message) + '. Nada foi apagado; clique de novo para continuar de onde parou.'); pintarAb(); }
   }
   function formulario(it) {
@@ -20412,6 +20471,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     if (!$('v2-dock-mail')) {
       const novo = (id, html, t, fn) => { const b = document.createElement('button'); b.id = id; b.className = 'd-btn'; b.title = t; b.innerHTML = html; b.onclick = fn; const d = $('v2-dock-docs'); act.insertBefore(b, d ? d.nextSibling : act.firstChild); };
       novo('v2-dock-fu', '📣 <span class="d-lbl">Status + follow-up</span>', 'Mudar o status e mandar a programação padronizada, num envio só', () => gmFollow(v2Selecionados()));
+      novo('v2-dock-pasta', '📁 <span class="d-lbl">Pasta da carga</span>', 'Juntar numa pasta só, no Drive, os processos que vão carregar juntos', () => { const s = v2Selecionados().filter(r => String(r.referencia || '').trim()); if (s.length) gmAbrir(s.map(r => r.referencia).join(', '), { regs: s }); else toastMsg('⚠️ Os processos marcados estão sem referência.'); });
       novo('v2-dock-mail', '📩 <span class="d-lbl">Ler e-mails</span>', 'Ler as conversas da referência e sugerir vencimento e KPIs', () => { const s = v2Selecionados(); if (s.length > 1) gmLerVarios(s); else if (s[0]) gmLer(relRegistros.indexOf(s[0])); });
     }
   };
