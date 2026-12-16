@@ -2056,6 +2056,30 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 .fu-hist{margin-top:12px;font:11px Arial,sans-serif;color:#777;}
 .fu-hist summary{cursor:pointer;}.fu-hist small{display:block;margin:8px 0;}
 .fu-hist pre{margin:0;padding-left:10px;border-left:2px solid #ccc;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 Arial,sans-serif;max-height:260px;overflow:auto;}
+/* vários processos de uma vez + status junto do follow-up */
+.gm-lote{overflow:auto;max-height:60vh;border:1px solid var(--border);border-radius:14px;}
+.gm-lote table{width:100%;min-width:1020px;border-collapse:collapse;font-size:12px;}
+.gm-lote th{position:sticky;top:0;z-index:2;background:var(--s2);color:var(--text2);font-size:11px;font-weight:700;text-align:left;padding:10px 8px;white-space:nowrap;}
+.gm-lote td{padding:8px;border-top:1px solid var(--border);vertical-align:top;color:var(--text);}
+.gm-lote tr.fora td:not(:first-child){opacity:.4;}
+.gm-lote td small{display:block;color:var(--text3);font-size:11px;margin-top:2px;}
+.gm-cel{display:block;width:100%;min-width:92px;margin:0;text-align:left;border:1px solid var(--border2);background:var(--s1);border-radius:10px;padding:6px 8px;font:600 12px Inter,Arial,sans-serif;color:var(--text2);cursor:pointer;}
+.gm-cel.on{background:var(--pastel-blue);color:var(--pastel-blue-tx);border-color:transparent;}
+.gm-cel.dif{border-color:var(--pastel-orange-tx);}
+.gm-cel.dif.on{background:var(--pastel-orange);color:var(--pastel-orange-tx);}
+.gm-cel.ok{background:transparent;border-color:transparent;color:var(--pastel-green-tx);cursor:default;}
+.gm-cel small{font-weight:500;color:inherit!important;opacity:.85;}
+.gm-leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--text2);margin:0 0 10px;}
+.gm-junto{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-radius:14px;padding:10px 14px;margin-bottom:12px;background:var(--pastel-blue);color:var(--pastel-blue-tx);font-size:12.5px;}
+.gm-junto span{flex:1;min-width:200px;}.gm-junto .btn{width:auto;}
+.gm-atencao .btn{width:auto;margin-left:6px;}
+#modal-gm-fu .v2-foot,#modal-gm-lote .v2-foot{position:sticky;bottom:-22px;z-index:3;background:var(--s1);padding:12px 0 22px;margin-bottom:0;flex-wrap:wrap;}
+.fu-st{border:1px solid var(--border);background:var(--s2);border-radius:14px;padding:12px 14px;margin-bottom:14px;}
+.fu-st select{width:100%;height:36px;margin-top:4px;font-size:13px;}
+.fu-st .fu-ck{margin:8px 0 0;}
+.v2-st-menu .ln{display:flex;align-items:center;}
+.v2-st-menu .ln button[data-av]{width:auto;flex:none;padding:6px 9px;border:1px solid var(--border2);font-size:11px;font-weight:700;color:var(--text2);}
+.v2-st-menu .ln button[data-av]:hover{border-color:var(--cta);color:var(--text);}
 @media(max-width:860px){.gm-grid{grid-template-columns:minmax(0,1fr);}.gm-lista{max-height:46vh;}.gm-papeis label{grid-template-columns:1fr;gap:3px;}.fu-lin{grid-template-columns:1fr 92px 30px;}.fu-lin input[type=text]{grid-column:1/-1;order:5;}}
 </style>
 
@@ -18646,7 +18670,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       REL_KANBAN_ORDEM.filter(s => (REL_STATUS_POR_SETOR[s] || []).length).map(setor => {
         const info = REL_STATUS_PROCESSO_INFO[setor];
         return `<h6>${info.icone} ${info.rotulo}</h6>` + relStatusOpcoesParaSetor(setor).map(op =>
-          `<button type="button" class="${relNormStatus(op) === atual ? 'atual' : ''}" data-st="${escH(op)}"><i style="background:${info.cor}"></i>${escH(op)}${relNormStatus(op) === atual ? ' ✓' : ''}</button>`).join('');
+          `<div class="ln"><button type="button" class="${relNormStatus(op) === atual ? 'atual' : ''}" data-st="${escH(op)}"><i style="background:${info.cor}"></i>${escH(op)}${relNormStatus(op) === atual ? ' ✓' : ''}</button>${window.gmTemAviso && gmTemAviso(op) ? `<button type="button" data-av="${escH(op)}" title="Mudar o status e já mandar o follow-up">📣 avisar</button>` : ''}</div>`).join('');
       }).join('');
     document.body.appendChild(menu);
     const rc = botao.getBoundingClientRect();
@@ -18655,6 +18679,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     menu.style.top = top + 'px';
     menu.style.left = Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px';
     menu.addEventListener('click', e => {
+      const av = e.target.closest('button[data-av]'); // muda o status junto com o follow-up (grava só no envio)
+      if (av) { e.stopPropagation(); fechar(); gmFollow([r], null, null, { st: av.dataset.av }); return; }
       const b = e.target.closest('button[data-st]'); if (!b) return;
       e.stopPropagation(); fechar();
       if (relNormStatus(b.dataset.st) === atual) return;
@@ -19469,13 +19495,14 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const ult = progs.filter(m => m.ev.length).pop() || null;
     return { msgs, progs, papeis: { rec, r1, r2, prog }, venc, vMsg, ev: ult ? ult.ev : [], evMsg: ult };
   }
-  async function buscar(ref) {
+  // `guarda`: conversas já baixadas (um e-mail costuma trazer vários processos)
+  async function buscar(ref, guarda) {
     const rs = refsDe(ref).slice(0, 8); if (!rs.length) throw new Error('digite a referência do processo');
     await quemSou();
     const termos = [...new Set(rs.flatMap(r => [r, r.replace(/[\/._-]/g, '')]))].map(r => `"${r}"`);
     const l = await api('threads?maxResults=25&q=' + encodeURIComponent('{' + termos.join(' ') + '} -in:chats -in:spam -in:trash'));
     const ids = (l.threads || []).map(t => t.id), out = []; let p = 0;
-    await Promise.all([0, 1, 2, 3].map(async () => { while (p < ids.length) { const t = await api('threads/' + ids[p++] + '?format=full'); (t.messages || []).filter(m => !(m.labelIds || []).includes('DRAFT')).forEach(m => out.push(lerMsg(m))); } }));
+    await Promise.all([0, 1, 2, 3].map(async () => { while (p < ids.length) { const id = ids[p++], ped = (guarda && guarda.get(id)) || api('threads/' + id + '?format=full'); if (guarda) guarda.set(id, ped); const t = await ped; (t.messages || []).filter(m => !(m.labelIds || []).includes('DRAFT')).forEach(m => out.push(lerMsg(m))); } }));
     return out;
   }
 
@@ -19524,11 +19551,13 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const opc = k => `<option value="">— não achei —</option>` + a.msgs.map((m, n) => m.fora && P[k] !== m ? '' : `<option value="${n}"${P[k] === m ? ' selected' : ''}>${br(diaDe(m.ms))} ${horaDe(m.ms)} · ${H(m.de.split(' ').slice(0, 2).join(' '))} — ${H(resumo(m).slice(0, 46))}</option>`).join('');
     const tempo = (x, y) => { if (!x || !y || y.ms < x.ms) return ''; const n = Math.round((y.ms - x.ms) / 60000); return n < 60 ? n + ' min' : Math.floor(n / 60) + 'h' + String(n % 60).padStart(2, '0'); };
     const t1 = tempo(P.rec, P.r1), t2 = tempo(P.r2, P.prog);
-    $('gm-prop').innerHTML = `<div class="gm-papeis"><b>Qual mensagem é cada etapa?</b><small>Já marquei as prováveis. Se alguma estiver errada, troque aqui.</small>
+    const junto = cx.r ? doMesmoEmail([P.rec, P.r2, P.prog], cx.ref, [cx.r]) : [];
+    $('gm-prop').innerHTML = `${junto.length ? `<div class="gm-junto"><span>O mesmo e-mail também trata de <b>${H(junto.map(x => x.referencia).join(', '))}</b>.</span><button class="btn btn-primary btn-sm" id="gm-todos">📩 Ler todos juntos</button></div>` : ''}<div class="gm-papeis"><b>Qual mensagem é cada etapa?</b><small>Já marquei as prováveis. Se alguma estiver errada, troque aqui.</small>
         ${PAPEIS.map(([k, t]) => `<label><span>${t}</span><select data-papel="${k}">${opc(k)}</select></label>`).join('')}
         ${!P.r2 ? '<div class="gm-tempos">⏳ Ainda não achei o aviso de liberação do despachante ou parceiro.</div>' : ''}
         ${t1 || t2 ? `<div class="gm-tempos">${t1 ? `1ª resposta em <b>${t1}</b>` : ''}${t1 && t2 ? ' · ' : ''}${t2 ? `programação <b>${t2}</b> após a liberação` : ''}</div>` : ''}</div>
       <div id="gm-tab"></div>`;
+    if (junto.length) $('gm-todos').onclick = () => { const r = cx.r; $('modal-gm-ler').style.display = 'none'; gmLerVarios([r, ...junto]); };
     $('gm-prop').querySelectorAll('[data-papel]').forEach(s => s.onchange = () => { P[s.dataset.papel] = s.value === '' ? null : a.msgs[+s.value]; pintar(); });
     tabela();
   }
@@ -19591,16 +19620,172 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     toastMsg(`📩 ${n} campo(s) preenchido(s) — confira e salve.`);
   }
 
+  // processos da tela citados nas mesmas mensagens (mesmo cliente)
+  function doMesmoEmail(msgs, ref, regs) {
+    const meus = refsDe(ref).map(norm), cli = relNormStatus(regs[0].cliente);
+    const citadas = new Set(msgs.filter(Boolean).flatMap(m => (m.assunto + ' ' + m.proprio).match(REF) || []).map(norm).filter(x => !meus.includes(x)));
+    return citadas.size ? relRegistros.filter(x => editavel(x) && !regs.some(y => y._linha === x._linha) && relNormStatus(x.cliente) === cli && refsDe(x.referencia).some(y => citadas.has(norm(y)))) : [];
+  }
+
+  // ── Gravação na planilha (só depois do clique da pessoa) ─────────
+  const editavel = r => r && r._linha !== undefined && r._linha !== null && (!r.origemPlanilha || r.origemPlanilha === 'atual');
+  // linhas = [{ r, campos }] → devolve as que a planilha ainda não mostrou gravadas
+  async function gravar(linhas) {
+    const cfg = relConfigEscrita(); if (!cfg.url || !cfg.token) throw new Error('configure a "Conexão de Escrita" primeiro');
+    const d = await relChamarGasViaFormulario(cfg.url, { token: cfg.token, acao: 'editarVariasLinhas', linhas: linhas.map(x => ({ linha: x.r._linha, campos: x.campos })) });
+    if (!d) throw new Error('a planilha não respondeu (veja se o navegador bloqueou a janelinha do Google)');
+    if (d.erro) throw new Error(d.erro);
+    if ((d.erros || []).length) throw new Error(d.erros.join('; '));
+    let falta = linhas.slice();
+    for (let t = 0; falta.length && t < 8 + linhas.length; t++) {
+      if (t) await new Promise(ok => setTimeout(ok, 1500));
+      try {
+        const q = await fetch(`${SB_URL}/rest/v1/relatorios_dados?linha=in.(${falta.map(x => x.r._linha).join(',')})&select=linha,todos`, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store' });
+        if (!q.ok) continue;
+        const esp = await q.json();
+        falta = falta.filter(x => { const l = esp.find(y => y.linha === x.r._linha); return !l || !Object.keys(x.campos).every(c => { const at = relTodosBuscar(l.todos, v2CampoDef(c).cabecalho); return c === 'status' ? relNormStatus(at) === relNormStatus(x.campos[c]) : bate(c, String(at || ''), x.campos[c]); }); });
+      } catch (e) { /* tenta na próxima volta */ }
+    }
+    return falta;
+  }
+  const atualizarTela = () => { if (typeof relBuscar === 'function' && relClienteAtual) relBuscar(); else if (typeof relRenderKanban === 'function') relRenderKanban(); };
+
+  // ── Ler e-mails de vários processos de uma vez ───────────────────
+  const COLS = [['Vencimento', ['vencimentoArmazenagem']], ['Recebimento', ['dataRecebimento', 'horaRecebimento']], ['1ª resposta', ['data1Resposta', 'hora1Resposta']], ['Liberação', ['dataLiberacao', 'horaLiberacao']], ['Programação', ['dataProgramacao', 'horaProgramacao']], ['Coleta', ['dataCarregamento', 'horaColeta']], ['Entrega', ['dataDescarga', 'janelaDescarga']], ['Chegada', ['horarioChegadaCliente']]];
+  let lv = null;
+  window.gmLerVarios = function (regs) {
+    const sem = regs.filter(r => !String(r.referencia || '').trim()).length;
+    regs = regs.filter(r => String(r.referencia || '').trim()); if (!regs.length) { toastMsg('⚠️ Os processos marcados estão sem referência.'); return; }
+    if (regs.length > 60) { toastMsg('⚠️ Marque até 60 processos por vez.'); return; }
+    lv = { itens: regs.map(r => ({ r, on: true, est: 'fila' })), lendo: false };
+    const m = v2GarantirModal('modal-gm-lote', 1280); m.style.zIndex = '10011';
+    m.firstElementChild.innerHTML = `
+      <div class="v2-mh"><div><h3>📩 E-mails de ${regs.length} processos</h3><p>Cada processo é lido pela própria referência. Clique num valor para incluir ou tirar. Só grava quando você clicar em Gravar.${sem ? ` ${sem} sem referência ficaram de fora.` : ''}</p></div><button class="v2-x" id="lv-x">✕</button></div>
+      <div class="gm-leg"><span><b>Azul</b>: novo, vai gravar</span><span><b>Borda laranja</b>: diferente da planilha ou a conferir, só grava se você clicar</span><span><b>✔</b>: já confere</span></div>
+      <div id="lv-erro"></div><div class="gm-lote" id="lv-tab"></div>
+      <div id="lv-msg" class="muted" style="min-height:18px;margin-top:8px;"></div>
+      <div class="v2-foot"><button class="btn btn-ghost" id="lv-fu" style="width:auto;">📣 Follow-up dos marcados</button><button class="btn btn-primary" id="lv-ok" style="width:auto;">Gravar</button></div>`;
+    $('lv-x').onclick = () => { m.style.display = 'none'; };
+    $('lv-fu').onclick = () => { const s = lv.itens.filter(x => x.on).map(x => x.r); if (s.length) gmFollow(s); else toastMsg('⚠️ Marque ao menos 1 processo.'); };
+    $('lv-ok').onclick = gravarLote;
+    m.style.display = 'flex'; lerLote();
+  };
+  async function lerLote() {
+    const meu = lv, guarda = new Map(); let p = 0, parou = null; meu.lendo = true; $('lv-erro').innerHTML = '';
+    meu.itens.forEach(x => { if (x.est !== 'lido') x.est = 'fila'; }); pintarLote();
+    const fila = meu.itens.filter(x => x.est === 'fila');
+    try { await quemSou(); } catch (e) { parou = e; }
+    await Promise.all([0, 1].map(async () => {
+      while (!parou && p < fila.length && lv === meu) {
+        const x = fila[p++]; x.est = 'lendo'; pintarLote();
+        try { const ms = await buscar(x.r.referencia, guarda); x.a = ms.length ? analisar(ms, x.r.referencia) : null; x.cel = x.a ? celulas(x) : []; x.est = 'lido'; }
+        catch (e) { x.est = 'fila'; parou = e; }
+        if (lv === meu) pintarLote();
+      }
+    }));
+    if (lv !== meu) return;
+    meu.lendo = false; pintarLote();
+    if (parou) caixaErro($('lv-erro'), parou, lerLote);
+  }
+  function celulas(x) {
+    const antes = cx; cx = { r: x.r, ref: x.r.referencia, a: x.a };
+    try {
+      const P = propostas();
+      const curta = (c, v) => c === 'vencimentoArmazenagem' ? mostra(c, v) : mostra(c, v).replace(/^(\d\d\/\d\d)\/\d{4}/, '$1');
+      return COLS.map(([, campos]) => {
+        const ps = P.filter(p => campos.includes(p.c)); if (!ps.length) return null;
+        const muda = ps.filter(p => { const at = valorAtual(p.c); return !(at && bate(p.c, at, p.v)); });
+        const dif = muda.some(p => valorAtual(p.c).trim()), conf = ps.some(p => p.alerta);
+        const est = !muda.length ? 'ok' : dif ? 'dif' : ps.some(p => p.alerta === 2) ? 'dif conf' : 'novo';
+        return { est, on: est === 'novo', muda, novo: ps.map(p => curta(p.c, p.v)).join(' '), hoje: dif ? campos.map(c => curta(c, valorAtual(c))).filter(Boolean).join(' ') : '', nota: conf && muda.length ? 'data da coleta' : '', f: ps[0].f };
+      });
+    } finally { cx = antes; }
+  }
+  const escolhidas = () => lv.itens.filter(x => x.on && x.est === 'lido' && editavel(x.r)).map(x => ({ x, cs: (x.cel || []).filter(c => c && c.on) })).filter(y => y.cs.length);
+  function pintarLote() {
+    const lidos = lv.itens.filter(x => x.est === 'lido').length, rol = $('lv-tab').scrollTop;
+    $('lv-tab').innerHTML = `<table><thead><tr><th></th><th>Processo</th>${COLS.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${lv.itens.map((x, i) => `<tr class="${x.on ? '' : 'fora'}"><td><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''} aria-label="Incluir ${H(x.r.referencia)}"></td>
+      <td><b>${H(x.r.referencia)}</b><small>${H(x.r.cliente || '')}</small>${x.est === 'lido' && x.a ? `<small><a href="#" data-abrir="${i}">ver e-mails</a></small>` : ''}</td>
+      ${x.est !== 'lido' ? `<td colspan="${COLS.length}" class="muted">${x.est === 'lendo' ? '🔎 Lendo…' : 'Na fila'}</td>` : !x.a ? `<td colspan="${COLS.length}" class="muted">Nenhum e-mail com essa referência em ${H(eu)}.</td>`
+        : x.cel.map((c, k) => `<td>${!c ? '<span class="muted">não achei</span>' : `<button type="button" class="gm-cel ${c.est}${c.on ? ' on' : ''}" ${c.est === 'ok' ? 'disabled' : `data-c="${i},${k}"`} title="${H(c.f)}">${c.est === 'ok' ? '✔ ' : ''}${H(c.novo)}${c.hoje ? `<small>hoje: ${H(c.hoje)}</small>` : ''}${c.nota ? `<small>${c.nota}, confira</small>` : ''}</button>`}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('lv-tab').scrollTop = rol;
+    $('lv-tab').querySelectorAll('[data-i]').forEach(c => { c.onchange = () => { lv.itens[+c.dataset.i].on = c.checked; pintarLote(); }; });
+    $('lv-tab').querySelectorAll('[data-c]').forEach(b => { b.onclick = () => { const [i, k] = b.dataset.c.split(',').map(Number), c = lv.itens[i].cel[k]; c.on = !c.on; pintarLote(); }; });
+    $('lv-tab').querySelectorAll('[data-abrir]').forEach(a => { a.onclick = e => { e.preventDefault(); const r = lv.itens[+a.dataset.abrir].r; gmLer(relRegistros.findIndex(y => y._linha === r._linha), r.referencia); }; });
+    const E = escolhidas(), n = E.reduce((s, y) => s + y.cs.length, 0), b = $('lv-ok');
+    b.dataset.ok = ''; b.disabled = lv.lendo || !n; b.textContent = lv.lendo ? `Lendo ${lidos} de ${lv.itens.length}…` : n ? `Gravar ${n} item(ns) em ${E.length} processo(s)` : 'Nada para gravar';
+    if (!lv.gravou) $('lv-msg').textContent = ''; lv.gravou = false;
+  }
+  async function gravarLote() {
+    const meu = lv, E = escolhidas(), b = $('lv-ok'), msg = $('lv-msg'), troca = E.reduce((s, y) => s + y.cs.filter(c => c.hoje).length, 0);
+    if (!E.length) return;
+    if (troca && b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Confirmar e gravar'; msg.textContent = `⚠️ ${troca} item(ns) vão trocar o que já está na planilha.`; return; }
+    b.disabled = true; b.textContent = 'Gravando…'; msg.textContent = `⏳ Gravando ${E.length} processo(s) e conferindo na planilha…`;
+    try {
+      const falta = await gravar(E.map(y => ({ r: y.x.r, campos: Object.assign({}, ...y.cs.flatMap(c => c.muda.map(p => ({ [p.c]: p.v })))) })));
+      const pend = new Set(falta.map(x => x.r._linha));
+      E.forEach(y => { if (!pend.has(y.x.r._linha)) y.cs.forEach(c => { Object.assign(c, { est: 'ok', on: false, hoje: '', nota: '' }); }); });
+      if (lv === meu) { lv.gravou = true; pintarLote(); msg.textContent = falta.length ? `⚠️ ${falta.map(x => x.r.referencia).join(', ')}: a planilha ainda não mostrou a gravação. Confira antes de gravar de novo.` : `✅ ${E.length} processo(s) gravados e conferidos.`; }
+      toastMsg(falta.length ? '⚠️ Parte da gravação ainda não apareceu na planilha.' : '✅ KPIs gravados.'); atualizarTela();
+    } catch (e) { if (lv === meu) { pintarLote(); msg.textContent = '❌ Não consegui gravar: ' + e.message; } }
+  }
+
   // ── Follow-up padronizado ────────────────────────────────────────
-  const FRASES = ['Coleta agendada conforme disponibilidade.', 'Coleta agendada conforme grade disponibilizada no porto.', 'Coleta realizada.', 'Previsão de entrega no cliente.', 'Chegada do veículo no cliente.', 'Entrega realizada, conforme protocolo em anexo.'];
-  const BOTOES = ['Coleta agendada', 'Coleta agendada (porto)', 'Coleta realizada', 'Previsão de entrega', 'Chegada no cliente', 'Entrega realizada'];
+  const FRASES = ['Coleta agendada conforme disponibilidade.', 'Coleta agendada conforme grade disponibilizada no porto.', 'Coleta realizada.', 'Previsão de entrega no cliente.', 'Chegada do veículo no cliente.', 'Veículo em processo de descarga.', 'Entrega realizada, conforme protocolo em anexo.'];
+  const BOTOES = ['Coleta agendada', 'Coleta agendada (porto)', 'Coleta realizada', 'Previsão de entrega', 'Chegada no cliente', 'Em descarga', 'Entrega realizada'];
+  // status da planilha ⇄ frase do follow-up
+  const FRASE_DO = { AGENDADOPROGRAMACAOENVIADA: 0, AGUARDANDOCARREGAMENTO: 0, EMTRANSITO: 2, CHEGADANOCLIENTE: 4, PROCESSODEDESCARGA: 5, FINALIZADO: 6, FINALIZADOFALTADEVVAZIO: 6 };
+  const STATUS_DA = { 2: 'EMTRANSITO', 4: 'CHEGADANOCLIENTE', 5: 'PROCESSODEDESCARGA', 6: 'FINALIZADO' };
+  const chaveSt = s => norm(sa(s));
+  window.gmTemAviso = s => chaveSt(s) in FRASE_DO;
+  const todosStatus = () => { const l = [], v = new Set(); [...REL_KANBAN_ORDEM.flatMap(s => relStatusOpcoesParaSetor(s)), ...(relOpcoesCampos.status || [])].forEach(s => { const k = chaveSt(s); if (k && !v.has(k)) { v.add(k); l.push(s); } }); return l; };
   const agora = () => ({ data: diaDe(Date.now()), hora: horaDe(Date.now()) });
   const assuntoNovo = () => 'PROGRAMAÇÃO DE TRANSPORTE RODOVIÁRIO - ' + fu.refs.join(' - ');
-  window.gmFollow = function (regs, ref, analise) {
+  function somar(k) { // inclui a frase com a data e a hora de agora
+    if (k === 0 && fu.linhas.some(l => /coleta agendada/.test(sa(l.txt)))) return;
+    fu.linhas.push(Object.assign(agora(), { txt: FRASES[k], nova: true, k }));
+    if (k > 3) fu.linhas = fu.linhas.filter(l => !/^previsao de entrega/.test(sa(l.txt))); // já aconteceu
+    if (k === 6) fu.fim = true;
+  }
+  // o que este envio também grava na planilha
+  function aGravar() {
+    const R = fu.regs.filter(editavel), o = [], vazio = c => R.filter(r => !String(v2Val(r, v2CampoDef(c).cabecalho) || '').trim());
+    if (fu.st) { const rs = R.filter(r => relNormStatus(r.status) !== relNormStatus(fu.st)); if (rs.length) o.push({ id: 'st', rs, t: `Status: ${fu.st}`, campos: { status: fu.st } }); }
+    const ch = fu.linhas.filter(l => l.nova && l.k === 4 && l.hora).pop();
+    if (ch) { const rs = vazio('horarioChegadaCliente'); if (rs.length) o.push({ id: 'ch', rs, t: `Chegada no cliente: ${ch.hora}`, campos: { horarioChegadaCliente: ch.hora + ':00' } }); }
+    if (fu.semProg) { const rs = vazio('dataProgramacao'), g = agora(); if (rs.length) o.push({ id: 'pg', rs, t: 'KPI de programação: data e hora deste envio', campos: { dataProgramacao: g.data, horaProgramacao: g.hora + ':00' } }); }
+    return o.filter(x => !fu.feito.has(x.id));
+  }
+  const ativos = () => aGravar().filter(x => !fu.nao.has(x.id));
+  function pintarGravar() {
+    const box = $('fu-grava'); if (!box) return;
+    box.innerHTML = aGravar().map(x => `<label class="fu-ck"><input type="checkbox" data-g="${x.id}" ${fu.nao.has(x.id) ? '' : 'checked'}> Gravar na planilha — ${H(x.t)}${fu.regs.length > 1 ? ` (${x.rs.length} processo${x.rs.length > 1 ? 's' : ''})` : ''}</label>`).join('');
+    box.querySelectorAll('[data-g]').forEach(c => { c.onchange = () => { fu.nao[c.checked ? 'delete' : 'add'](c.dataset.g); soltarConfirma(); }; });
+  }
+  const destinos = () => { const para = enderecos($('fu-para').value); return { para, cc: enderecos($('fu-cc').value).filter(e => !para.includes(e)) }; };
+  function rotulo() {
+    const d = destinos(), n = d.para.length + d.cc.length, it = ativos(), st = it.find(x => x.id === 'st');
+    return `📨 ${it.length ? (st ? `Gravar ${fu.st} e enviar` : 'Gravar e enviar') : 'Enviar'}${n ? ` para ${n}` : ''}`;
+  }
+  async function gravarFollow(it) {
+    const por = new Map(); it.forEach(x => x.rs.forEach(r => por.set(r, Object.assign(por.get(r) || {}, x.campos))));
+    const falta = await gravar([...por].map(([r, campos]) => ({ r, campos })));
+    it.forEach(x => fu.feito.add(x.id)); const st = it.find(x => x.id === 'st'); if (st) st.rs.forEach(r => { r.status = st.campos.status; });
+    return falta;
+  }
+  async function soGravar() {
+    const it = ativos().filter(x => x.id !== 'pg'), meu = fu, b = $('fu-so'), msg = $('fu-msg'); if (!it.length) return;
+    b.disabled = true; msg.textContent = '⏳ Gravando e conferindo na planilha…';
+    try { const f = await gravarFollow(it); if (fu === meu) { pintarGravar(); soltarConfirma(); $('fu-msg').textContent = f.length ? '⚠️ A planilha ainda não mostrou a gravação. Confira em alguns segundos.' : '✅ Gravado na planilha. O e-mail não foi enviado.'; } atualizarTela(); }
+    catch (e) { if (fu === meu) msg.textContent = '❌ Não consegui gravar: ' + e.message; }
+    b.disabled = false;
+  }
+  window.gmFollow = function (regs, ref, analise, op) {
+    op = op || {};
     if (new Set(regs.map(r => relNormStatus(r.cliente))).size > 1) { toastMsg('⚠️ Marque processos de um cliente só — o e-mail vai para o cliente.'); return; }
     const refs = regs.length ? regs.map(r => String(r.referencia || '').trim()).filter(Boolean) : [ref].filter(Boolean);
     if (!refs.length) { toastMsg('⚠️ O processo está sem referência.'); return; }
-    fu = { regs, refs, linhas: [], anexos: [], resp: null, fim: false, obs: '', mexeu: false };
+    fu = { regs, refs, linhas: [], anexos: op.anexos || [], resp: null, fim: !!op.fim, obs: op.obs || '', mexeu: false, st: '', nao: new Set(), feito: new Set(), semProg: false, base: null, outras: [] };
     const r = regs[0];
     if (r) { // começa pelo que já está na planilha
       const iso = v => /^\d{4}-\d\d-\d\d/.test(v || '') ? v.slice(0, 10) : '', h = c => limpaHora(String(v2Val(r, c) || ''));
@@ -19608,41 +19793,58 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       if (dc) fu.linhas.push({ data: dc, hora: h('HORA\nCOLETA'), txt: FRASES[0] });
       if (de) fu.linhas.push({ data: de, hora: h('JANELA DE DESCARGA'), txt: FRASES[3] });
     }
+    if (op.st) { // veio da troca de status: a frase já entra pronta
+      fu.st = todosStatus().find(s => chaveSt(s) === chaveSt(op.st)) || op.st;
+      if (!op.novas && chaveSt(op.st) in FRASE_DO) somar(FRASE_DO[chaveSt(op.st)]);
+    }
+    if (op.novas) fu.linhas.push(...op.novas);
+    const podeSt = regs.some(editavel), hoje = [...new Set(regs.map(x => x.status || 'sem status'))];
     const difere = new Set(regs.map(x => ['DATA COLETA', 'HORA\nCOLETA', 'DATA ENTREGA', 'JANELA DE DESCARGA'].map(c => v2Val(x, c) || '').join('|'))).size > 1;
     const m = v2GarantirModal('modal-gm-fu', 1080); m.style.zIndex = '10016';
     m.firstElementChild.innerHTML = `
       <div class="v2-mh"><div><h3>📣 Follow-up — ${H(refs.join(' · '))}</h3><p>Sempre no mesmo padrão: programação com data, hora e a última atualização em destaque.</p></div><button class="v2-x" id="fu-x">✕</button></div>
       <div id="fu-conv" class="gm-conv"></div>${difere ? '<div class="gm-atencao" style="margin-bottom:14px;font-size:12.5px;">Os processos marcados têm datas diferentes na planilha. As linhas abaixo são do primeiro e vão valer para todos: confira ou envie separado.</div>' : ''}
       <div class="gm-grid fu"><div>
-        <label class="fu-l">Para<input type="text" id="fu-para" placeholder="cliente@empresa.com, outro@empresa.com"></label>
+        ${podeSt ? `<div class="fu-st"><label class="fu-l" style="margin:0;">📌 Mudar o status junto<select id="fu-sel"><option value="">Não mudar (hoje: ${H(hoje.slice(0, 2).join(', ') + (hoje.length > 2 ? '…' : ''))})</option>${todosStatus().map(s => `<option${s === fu.st ? ' selected' : ''}>${H(s)}</option>`).join('')}</select></label><div id="fu-grava"></div></div>` : ''}
+        <div class="fu-t">O que aconteceu?</div>
+        <div class="fu-frases">${BOTOES.map((f, k) => `<button type="button" data-f="${k}">+ ${H(f)}</button>`).join('')}</div>
+        <div class="fu-t">Atualizações</div><div id="fu-linhas"></div>
+        <label class="fu-l" style="margin-top:12px;">Para<input type="text" id="fu-para" placeholder="cliente@empresa.com, outro@empresa.com"></label>
         <label class="fu-l">Cc<input type="text" id="fu-cc"></label>
         <label class="fu-l">Assunto<input type="text" id="fu-ass" value="${H(assuntoNovo())}"></label>
-        <div class="fu-t">Atualizações</div><div id="fu-linhas"></div>
-        <div class="fu-frases">${BOTOES.map((f, k) => `<button type="button" data-f="${k}">+ ${H(f)}</button>`).join('')}</div>
-        <label class="fu-l">Observação (opcional)<textarea id="fu-obs" rows="2"></textarea></label>
-        <label class="fu-ck"><input type="checkbox" id="fu-fim"> Incluir “Transporte finalizado.”</label>
+        <label class="fu-l">Observação (opcional)<textarea id="fu-obs" rows="2">${H(fu.obs)}</textarea></label>
+        <label class="fu-ck"><input type="checkbox" id="fu-fim" ${fu.fim ? 'checked' : ''}> Incluir “Transporte finalizado.”</label>
         <label class="fu-anx">📎 Anexar protocolo ou foto<input type="file" id="fu-file" multiple hidden></label><div id="fu-anexos"></div>
       </div><div><div class="fu-t">Como o cliente vai receber</div><div id="fu-prev" class="fu-prev"></div></div></div>
       <div id="fu-msg" class="muted" style="min-height:18px;margin-top:8px;"></div>
-      <div class="v2-foot"><button class="btn btn-ghost" id="fu-cop" style="width:auto;">⧉ Copiar texto</button><button class="btn btn-primary" id="fu-env" style="width:auto;">📨 Enviar</button></div>`;
+      <div class="v2-foot"><button class="btn btn-ghost" id="fu-cop" style="width:auto;">⧉ Copiar texto</button><button class="btn btn-ghost" id="fu-so" style="width:auto;">Só gravar, sem e-mail</button><button class="btn btn-primary" id="fu-env" style="width:auto;">📨 Enviar</button></div>`;
     $('fu-x').onclick = () => { m.style.display = 'none'; };
     m.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
-      const k = +b.dataset.f; fu.mexeu = true; fu.linhas.push(Object.assign(agora(), { txt: FRASES[k] }));
-      if (k === 5) { fu.fim = true; $('fu-fim').checked = true; }
-      if (k > 3) fu.linhas = fu.linhas.filter(l => !/^Previsão de entrega/.test(l.txt)); // já aconteceu
+      const k = +b.dataset.f; somar(k); $('fu-fim').checked = fu.fim;
+      if (STATUS_DA[k] && podeSt) { // já deixa o status que combina com a frase (dá para trocar ou desmarcar)
+        const cont = k === 6 && regs.every(x => relDeterminarTipoCarga(x) === 'container') ? 'FINALIZADOFALTADEVVAZIO' : STATUS_DA[k], s = todosStatus().find(x => chaveSt(x) === cont);
+        if (s) { fu.st = s; fu.nao.delete('st'); $('fu-sel').value = s; }
+      }
       desenhar();
     });
+    if (podeSt) $('fu-sel').onchange = e => {
+      fu.st = e.target.value; fu.nao.delete('st'); const k = FRASE_DO[chaveSt(fu.st)];
+      if (k !== undefined && !fu.linhas.some(l => l.nova && l.k === k)) { somar(k); $('fu-fim').checked = fu.fim; }
+      desenhar();
+    };
+    $('fu-so').onclick = soGravar;
     $('fu-fim').onchange = e => { fu.fim = e.target.checked; previa(); };
     $('fu-obs').oninput = e => { fu.obs = e.target.value; previa(); };
     ['fu-para', 'fu-cc', 'fu-ass'].forEach(id => { $(id).oninput = soltarConfirma; });
     $('fu-file').onchange = e => { fu.anexos.push(...e.target.files); e.target.value = ''; anexos(); };
     $('fu-cop').onclick = copiar; $('fu-env').onclick = enviar;
-    m.style.display = 'flex'; desenhar();
+    m.style.display = 'flex'; desenhar(); if (fu.anexos.length) anexos();
     if (analise) usarConversa(analise); else procurar();
   };
   async function procurar() {
     const meu = fu, box = $('fu-conv'); box.innerHTML = '<span class="muted">🔎 Procurando a conversa da programação…</span>';
     try {
+      await token(true); // uma janela só do Google: ler a conversa e enviar
       const ms = await buscar(meu.refs.join(' ')); if (fu !== meu) return;
       usarConversa(analisar(ms, meu.refs.join(' ')));
     } catch (e) {
@@ -19654,20 +19856,35 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   function usarConversa(a) {
     // conversa própria da programação; sem ela, e-mail novo para quem pediu a coleta
     const minhas = fu.refs.flatMap(refsDe).map(norm), doAssunto = m => (m.assunto.match(REF) || []).map(norm);
-    const paralela = a.msgs.filter(m => /programacao d[eo] transporte/.test(sa(m.assunto))), ult = paralela[paralela.length - 1] || null;
+    const paralela = a.msgs.filter(m => /programacao d[eo] transporte/.test(sa(m.assunto)));
+    // com vários processos, vale a conversa que trata de mais deles; no empate, a mais recente
+    const trata = th => { const t = norm(paralela.filter(m => m.th === th).map(m => m.assunto + ' ' + m.proprio).join(' ')); return minhas.filter(x => t.includes(x)); };
+    const ult = paralela.map(m => ({ m, n: trata(m.th).length })).sort((x, y) => y.n - x.n || y.m.ms - x.m.ms).map(x => x.m)[0] || null;
+    const semConversa = ult ? minhas.filter(x => !trata(ult.th).includes(x)) : [];
     const base = ult || a.papeis.prog || a.papeis.rec;
     const outras = ult ? doAssunto(ult).filter(x => !minhas.includes(x)) : [];
-    fu.resp = ult;
-    if (a.ev.length && !fu.mexeu) fu.linhas = a.ev.map(e => Object.assign({}, e));
+    fu.resp = ult; fu.outras = outras; fu.semProg = !ult && !a.papeis.prog;
+    const ultEv = ult && a.progs.filter(m => m.th === ult.th && m.ev.length).pop(), ev = ultEv ? ultEv.ev : a.ev;
+    if (ev.length && !fu.mexeu) { // histórico da conversa + o que a pessoa já incluiu agora
+      const novas = fu.linhas.filter(l => l.nova && !(l.k === 0 && ev.some(e => /coleta agendada/.test(sa(e.txt)))));
+      fu.linhas = [...ev.map(e => Object.assign({}, e)).filter(e => !(novas.some(l => l.k > 3) && /^previsao de entrega/.test(sa(e.txt)))), ...novas];
+    }
     if (base) {
       const sem = l => l.filter(e => e !== eu), para = [...new Set(sem([...(base.deEmail === eu ? [] : [base.deEmail]), ...base.para]))];
-      if (para.length && !$('fu-para').value.trim()) { $('fu-para').value = para.join(', '); $('fu-cc').value = [...new Set(sem(base.cc))].filter(e => !para.includes(e)).join(', '); }
+      if (para.length && !$('fu-para').value.trim()) { $('fu-para').value = para.join(', '); $('fu-cc').value = [...new Set(sem(base.cc))].filter(e => !para.includes(e)).join(', '); if (ult) { const d = destinos(); fu.base = d.para.concat(d.cc).sort().join(); } }
     }
     const box = $('fu-conv');
     if (ult) {
       $('fu-ass').value = /^\s*re:/i.test(ult.assunto) ? ult.assunto : 'Re: ' + ult.assunto;
       box.innerHTML = `<span>↩ Vai <b>responder a todos na conversa</b> “${H(ult.assunto)}” (última em ${br(diaDe(ult.ms))} ${horaDe(ult.ms)}).</span><button class="btn btn-ghost btn-sm" style="width:auto;">Mandar como e-mail novo</button>
-        ${outras.length ? `<div class="gm-atencao">Essa conversa também trata de ${outras.length} outra(s) referência(s): ${H(ult.assunto.match(REF).filter(x => !minhas.includes(norm(x))).join(', '))}.</div>` : ''}`;
+        ${outras.length ? `<div class="gm-atencao">Essa conversa também trata de ${H([...new Set(ult.assunto.match(REF).filter(x => !minhas.includes(norm(x))))].join(', '))}.<span id="fu-junto"></span></div>` : ''}
+        ${semConversa.length ? `<div class="gm-atencao">Fora dessa conversa: ${H(fu.refs.filter(r => refsDe(r).some(x => semConversa.includes(norm(x)))).join(', '))}. Confira se os destinatários são os mesmos, ou mande como e-mail novo.</div>` : ''}`;
+      const mais = outras.length && fu.regs.length ? doMesmoEmail([{ assunto: ult.assunto, proprio: '' }], fu.refs.join(' '), fu.regs) : [];
+      if (mais.length) {
+        $('fu-junto').innerHTML = `<button class="btn btn-ghost btn-sm">＋ Incluir ${H(mais.map(x => x.referencia).join(', '))}</button>`;
+        $('fu-junto').firstChild.onclick = () => gmFollow([...fu.regs, ...mais], null, null, { st: fu.st, novas: fu.linhas.filter(l => l.nova), anexos: fu.anexos, obs: fu.obs, fim: fu.fim });
+      }
+      fu.semConversa = semConversa.length;
       box.querySelector('button').onclick = () => { fu.resp = null; $('fu-ass').value = assuntoNovo(); box.innerHTML = '<span>Vai como <b>e-mail novo</b>, sem o histórico.</span>'; previa(); };
     } else box.innerHTML = '<span>Ainda não existe conversa de programação: vai como <b>e-mail novo</b>, separado da solicitação.</span>';
     desenhar();
@@ -19675,8 +19892,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   function desenhar() {
     fu.linhas.sort((a, b) => (a.data + (a.hora || '99')).localeCompare(b.data + (b.hora || '99')));
     $('fu-linhas').innerHTML = fu.linhas.map((l, k) => `<div class="fu-lin"><input type="date" data-k="${k}" data-c="data" value="${H(l.data)}"><input type="time" data-k="${k}" data-c="hora" value="${H(l.hora)}"><input type="text" data-k="${k}" data-c="txt" value="${H(l.txt)}"><button type="button" data-del="${k}" title="Tirar esta linha">✕</button></div>`).join('') || '<div class="muted" style="padding:6px 0;">Use os botões abaixo para incluir uma atualização.</div>';
-    $('fu-linhas').querySelectorAll('input').forEach(i => { i.oninput = () => { fu.mexeu = true; fu.linhas[+i.dataset.k][i.dataset.c] = i.value; previa(); }; });
-    $('fu-linhas').querySelectorAll('[data-del]').forEach(b => { b.onclick = () => { fu.mexeu = true; fu.linhas.splice(+b.dataset.del, 1); desenhar(); }; });
+    $('fu-linhas').querySelectorAll('input').forEach(i => { i.oninput = () => { const l = fu.linhas[+i.dataset.k]; if (!l.nova) fu.mexeu = true; l[i.dataset.c] = i.value; previa(); }; });
+    $('fu-linhas').querySelectorAll('[data-del]').forEach(b => { b.onclick = () => { const l = fu.linhas.splice(+b.dataset.del, 1)[0]; if (!l.nova) fu.mexeu = true; desenhar(); }; });
     previa();
   }
   function anexos() {
@@ -19702,9 +19919,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
   function previa() {
     $('fu-prev').innerHTML = corpoHtml() + '<div class="fu-ass">+ sua assinatura do Gmail</div>' + (fu.resp ? `<details class="fu-hist"><summary>••• Histórico da conversa (vai junto)</summary><small>${H(citadoPor(fu.resp))}</small><pre>${H(fu.resp.tudo.slice(0, 6000))}</pre></details>` : '');
-    soltarConfirma();
+    pintarGravar(); soltarConfirma();
   }
-  function soltarConfirma() { const b = $('fu-env'); if (b && !b.disabled) { b.dataset.ok = ''; b.textContent = '📨 Enviar'; $('fu-msg').textContent = ''; } }
+  function soltarConfirma() { const b = $('fu-env'); if (b && !b.disabled) { b.dataset.ok = ''; b.textContent = rotulo(); $('fu-msg').textContent = ''; $('fu-so').style.display = ativos().some(x => x.id !== 'pg') ? '' : 'none'; } }
   async function copiar() {
     try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([corpoHtml()], { type: 'text/html' }), 'text/plain': new Blob([corpoTxt()], { type: 'text/plain' }) })]); toastMsg('⧉ Copiado com a formatação — é só colar no e-mail.'); }
     catch (e) { toastMsg(await v2CopiarTexto(corpoTxt()) ? '⧉ Texto copiado.' : '⚠️ O navegador bloqueou a cópia.'); }
@@ -19725,25 +19942,38 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     return t + `\r\n--${lim}--`;
   }
   async function enviar() {
-    const b = $('fu-env'), msg = $('fu-msg'), para = enderecos($('fu-para').value), cc = enderecos($('fu-cc').value), ass = $('fu-ass').value.trim(), meu = fu;
+    const b = $('fu-env'), msg = $('fu-msg'), { para, cc } = destinos(), ass = $('fu-ass').value.trim(), meu = fu;
     if (!para.length) { msg.textContent = '⚠️ Coloque ao menos um destinatário em Para.'; return; }
     if (!ass) { msg.textContent = '⚠️ Coloque o assunto.'; return; }
     if (!fu.linhas.some(l => l.data && l.txt)) { msg.textContent = '⚠️ Inclua ao menos uma atualização.'; return; }
     if (fu.anexos.reduce((s, f) => s + f.size, 0) > 18 * 1048576) { msg.textContent = '⚠️ Os anexos passam de 18 MB.'; return; }
-    if (b.dataset.ok !== '1') { // 2 cliques: mostra para quem vai antes de mandar
-      b.dataset.ok = '1'; b.textContent = `Confirmar envio para ${para.length + cc.length} endereço(s)`;
-      msg.textContent = 'Vai para: ' + para.concat(cc).join(', ') + (/protocolo em anexo/i.test(corpoTxt()) && !fu.anexos.length ? ' — ⚠️ o texto fala em protocolo em anexo, mas não há anexo.' : ''); return;
+    // resposta na mesma conversa, para as mesmas pessoas = 1 clique; qualquer coisa fora disso mostra antes para quem vai
+    const semAnexo = /protocolo em anexo/i.test(corpoTxt()) && !fu.anexos.length, direto = fu.resp && fu.base === para.concat(cc).sort().join() && !fu.outras.length && !fu.semConversa && !semAnexo;
+    if (!direto && b.dataset.ok !== '1') {
+      b.dataset.ok = '1'; b.textContent = `Confirmar: ${rotulo().replace(/^\S+ /, '')}`;
+      msg.textContent = 'Vai para: ' + para.concat(cc).join(', ') + (semAnexo ? ' — ⚠️ o texto fala em protocolo em anexo, mas não há anexo.' : ''); return;
     }
-    const html = corpoHtml(); b.disabled = true; b.textContent = 'Enviando…';
+    const html = corpoHtml(), it = ativos(), conf = b.dataset.ok; b.disabled = true;
     try {
-      await token(true);
+      if (!temToken([LER, ENVIAR])) {
+        b.textContent = 'Abrindo a janela do Google…'; await token(true);
+        // a planilha também abre uma janelinha, e o navegador só deixa uma por clique
+        if (it.length && fu === meu) { b.disabled = false; soltarConfirma(); b.dataset.ok = conf; msg.textContent = '✅ Gmail autorizado. Clique de novo para gravar e enviar.'; return; }
+      }
+      if (it.length) {
+        b.textContent = 'Gravando na planilha…'; msg.textContent = '⏳ Gravando e conferindo na planilha. O e-mail sai em seguida.';
+        let falta; try { falta = await gravarFollow(it); } catch (e) { b.disabled = false; if (fu === meu) { soltarConfirma(); msg.textContent = '❌ A planilha não gravou: ' + e.message + '. O e-mail não foi enviado.'; } return; }
+        atualizarTela(); if (fu !== meu) { b.disabled = false; return; }
+        if (falta.length) { b.disabled = false; pintarGravar(); soltarConfirma(); b.dataset.ok = '1'; b.textContent = 'Enviar o e-mail mesmo assim'; msg.textContent = '⚠️ A planilha ainda não mostrou a gravação. O e-mail não foi enviado.'; return; }
+      }
+      b.textContent = 'Enviando…'; await token(true);
       if (assinatura === null) { try { const s = (await api('settings/sendAs')).sendAs || []; assinatura = (s.find(x => x.isDefault) || s[0] || {}).signature || ''; } catch (e) { assinatura = null; } }
       const raw = await mime(meu, para, cc, ass, html + (assinatura ? '<br>' + assinatura : '') + historicoHtml(meu.resp));
       const meta = meu.resp ? { threadId: meu.resp.th } : {};
       if (raw.length < 3e6) await api('messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ raw: btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }, meta)) }, true);
       else { const l = 'arup' + Date.now(); await api('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + l }, body: `--${l}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${l}\r\nContent-Type: message/rfc822\r\n\r\n${raw}\r\n--${l}--` }, true); }
-      toastMsg('✅ Follow-up enviado.'); if (fu === meu) $('modal-gm-fu').style.display = 'none'; b.disabled = false;
-    } catch (e) { b.disabled = false; if (fu === meu) { soltarConfirma(); msg.textContent = '❌ Não consegui confirmar o envio: ' + e.message; } }
+      toastMsg(it.length ? '✅ Planilha atualizada e follow-up enviado.' : '✅ Follow-up enviado.'); if (fu === meu) $('modal-gm-fu').style.display = 'none'; b.disabled = false;
+    } catch (e) { b.disabled = false; if (fu === meu) { pintarGravar(); soltarConfirma(); msg.textContent = (it.length && it.every(x => meu.feito.has(x.id)) ? 'A planilha foi gravada. ' : '') + '❌ Não consegui confirmar o envio do e-mail: ' + e.message; } }
   }
 
   // ── Botões: barra de seleção, ficha e edição ─────────────────────
@@ -19752,17 +19982,16 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     _dock(); const act = $('v2-dock-ver') || document.querySelector('#v2-dock .dock-act'); if (!act) return;
     if (!$('v2-dock-mail')) {
       const novo = (id, html, t, fn) => { const b = document.createElement('button'); b.id = id; b.className = 'd-btn'; b.title = t; b.innerHTML = html; b.onclick = fn; const d = $('v2-dock-docs'); act.insertBefore(b, d ? d.nextSibling : act.firstChild); };
-      novo('v2-dock-fu', '📣 <span class="d-lbl">Follow-up</span>', 'Enviar a programação padronizada ao cliente', () => gmFollow(v2Selecionados()));
-      novo('v2-dock-mail', '📩 <span class="d-lbl">Ler e-mails</span>', 'Ler as conversas da referência e sugerir vencimento e KPIs', () => { const r = v2Selecionados()[0]; if (r) gmLer(relRegistros.indexOf(r)); });
+      novo('v2-dock-fu', '📣 <span class="d-lbl">Status + follow-up</span>', 'Mudar o status e mandar a programação padronizada, num envio só', () => gmFollow(v2Selecionados()));
+      novo('v2-dock-mail', '📩 <span class="d-lbl">Ler e-mails</span>', 'Ler as conversas da referência e sugerir vencimento e KPIs', () => { const s = v2Selecionados(); if (s.length > 1) gmLerVarios(s); else if (s[0]) gmLer(relRegistros.indexOf(s[0])); });
     }
-    $('v2-dock-mail').style.display = relLinhasSelecionadas.size === 1 ? '' : 'none';
   };
   const _det = window.relAbrirDetalheProcesso;
   window.relAbrirDetalheProcesso = function (i) {
     _det.apply(this, arguments);
     const topo = $('fc-topo'), r = relRegistros[i]; if (!topo || !r) return;
     const d = document.createElement('div'); d.className = 'gm-ficha';
-    d.innerHTML = '<button type="button" class="btn btn-ghost btn-sm">📩 Ler e-mails</button><button type="button" class="btn btn-ghost btn-sm">📣 Follow-up</button>';
+    d.innerHTML = '<button type="button" class="btn btn-ghost btn-sm">📩 Ler e-mails</button><button type="button" class="btn btn-ghost btn-sm">📣 Status + follow-up</button>';
     d.children[0].onclick = () => gmLer(i); d.children[1].onclick = () => gmFollow([r]);
     topo.insertBefore(d, topo.querySelector('.fc-tabs'));
   };
