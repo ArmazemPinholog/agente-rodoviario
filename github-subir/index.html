@@ -19844,20 +19844,21 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
 
   // ── Follow-up padronizado ────────────────────────────────────────
-  const FRASES = ['Coleta agendada conforme disponibilidade.', 'Coleta agendada conforme grade disponibilizada no porto.', 'Coleta realizada.', 'Previsão de entrega no cliente.', 'Chegada do veículo no cliente.', 'Veículo em processo de descarga.', 'Entrega realizada, conforme protocolo em anexo.'];
-  const BOTOES = ['Coleta agendada', 'Coleta agendada (porto)', 'Coleta realizada', 'Previsão de entrega', 'Chegada no cliente', 'Em descarga', 'Entrega realizada'];
+  const FRASES = ['Coleta agendada conforme disponibilidade.', 'Coleta agendada conforme grade disponibilizada no porto.', 'Coleta realizada.', 'Previsão de entrega no cliente.', 'Chegada do veículo no cliente.', 'Veículo em processo de descarga.', 'Entrega realizada, conforme protocolo em anexo.', 'Aguardando carregamento.'];
+  const BOTOES = ['Coleta agendada', 'Coleta agendada (porto)', 'Coleta realizada', 'Previsão de entrega', 'Chegada no cliente', 'Em descarga', 'Entrega realizada', 'Aguardando carregamento'];
+  const ORDEM_BOTOES = [0, 1, 7, 2, 3, 4, 5, 6];
   // status da planilha ⇄ frase do follow-up
-  const FRASE_DO = { AGENDADOPROGRAMACAOENVIADA: 0, AGUARDANDOCARREGAMENTO: 0, EMTRANSITO: 2, CHEGADANOCLIENTE: 4, PROCESSODEDESCARGA: 5, FINALIZADO: 6, FINALIZADOFALTADEVVAZIO: 6 };
-  const STATUS_DA = { 2: 'EMTRANSITO', 4: 'CHEGADANOCLIENTE', 5: 'PROCESSODEDESCARGA', 6: 'FINALIZADO' };
+  const FRASE_DO = { AGENDADOPROGRAMACAOENVIADA: 0, AGUARDANDOCARREGAMENTO: 7, EMTRANSITO: 2, CHEGADANOCLIENTE: 4, PROCESSODEDESCARGA: 5, FINALIZADO: 6, FINALIZADOFALTADEVVAZIO: 6 };
+  const STATUS_DA = { 7: 'AGUARDANDOCARREGAMENTO', 2: 'EMTRANSITO', 4: 'CHEGADANOCLIENTE', 5: 'PROCESSODEDESCARGA', 6: 'FINALIZADO' };
   const chaveSt = s => norm(sa(s));
   window.gmTemAviso = s => chaveSt(s) in FRASE_DO;
   const todosStatus = () => { const l = [], v = new Set(); [...REL_KANBAN_ORDEM.flatMap(s => relStatusOpcoesParaSetor(s)), ...(relOpcoesCampos.status || [])].forEach(s => { const k = chaveSt(s); if (k && !v.has(k)) { v.add(k); l.push(s); } }); return l; };
   const agora = () => ({ data: diaDe(Date.now()), hora: horaDe(Date.now()) });
   const assuntoNovo = () => 'PROGRAMAÇÃO DE TRANSPORTE RODOVIÁRIO - ' + fu.refs.join(' - ');
   function somar(k) { // inclui a frase com a data e a hora de agora
-    if (k === 0 && fu.linhas.some(l => /coleta agendada/.test(sa(l.txt)))) return;
+    if ((k === 0 && fu.linhas.some(l => /coleta agendada/.test(sa(l.txt)))) || (k === 7 && fu.linhas.some(l => l.nova && l.k === 7))) return;
     fu.linhas.push(Object.assign(agora(), { txt: FRASES[k], nova: true, k }));
-    if (k > 3) fu.linhas = fu.linhas.filter(l => !/^previsao de entrega/.test(sa(l.txt))); // já aconteceu
+    if (k > 3 && k < 7) fu.linhas = fu.linhas.filter(l => !/^previsao de entrega/.test(sa(l.txt))); // já aconteceu
     if (k === 6) fu.fim = true;
   }
   // o que este envio também grava na planilha
@@ -19915,12 +19916,12 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const difere = new Set(regs.map(x => ['DATA COLETA', 'HORA\nCOLETA', 'DATA ENTREGA', 'JANELA DE DESCARGA'].map(c => v2Val(x, c) || '').join('|'))).size > 1;
     const m = v2GarantirModal('modal-gm-fu', 1080); m.style.zIndex = '10016';
     m.firstElementChild.innerHTML = `
-      <div class="v2-mh"><div><h3>📣 Follow-up — ${H(refs.join(' · '))}</h3><p>Sempre no mesmo padrão: programação com data, hora e a última atualização em destaque.</p></div><button class="v2-x" id="fu-x">✕</button></div>
+      <div class="v2-mh"><div><h3>📣 Follow-up — ${H(refs.join(' · '))}</h3><p>Sempre no mesmo padrão: programação com data e hora; só as atualizações novas vão em destaque.</p></div><button class="v2-x" id="fu-x">✕</button></div>
       <div id="fu-conv" class="gm-conv"></div>${difere ? '<div class="gm-atencao" style="margin-bottom:14px;font-size:12.5px;">Os processos marcados têm datas diferentes na planilha. As linhas abaixo são do primeiro e vão valer para todos: confira ou envie separado.</div>' : ''}
       <div class="gm-grid fu"><div>
         ${podeSt ? `<div class="fu-st"><label class="fu-l" style="margin:0;">📌 Mudar o status junto<select id="fu-sel"><option value="">Não mudar (hoje: ${H(hoje.slice(0, 2).join(', ') + (hoje.length > 2 ? '…' : ''))})</option>${todosStatus().map(s => `<option${s === fu.st ? ' selected' : ''}>${H(s)}</option>`).join('')}</select></label><div id="fu-grava"></div></div>` : ''}
         <div class="fu-t">O que aconteceu?</div>
-        <div class="fu-frases">${BOTOES.map((f, k) => `<button type="button" data-f="${k}">+ ${H(f)}</button>`).join('')}</div>
+        <div class="fu-frases">${ORDEM_BOTOES.map(k => `<button type="button" data-f="${k}">+ ${H(BOTOES[k])}</button>`).join('')}</div>
         <div class="fu-t">Atualizações</div><div id="fu-linhas"></div>
         <div style="height:12px;"></div>${htmlDest('fu-para', 'Para', op.para)}${htmlDest('fu-cc', 'Cc', op.cc)}
         <label class="fu-l">Assunto<input type="text" id="fu-ass" value="${H(assuntoNovo())}"></label>
@@ -19979,7 +19980,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const ultEv = ult && a.progs.filter(m => m.th === ult.th && m.ev.length).pop(), ev = ultEv ? ultEv.ev : a.ev;
     if (ev.length && !fu.mexeu) { // histórico da conversa + o que a pessoa já incluiu agora
       const novas = fu.linhas.filter(l => l.nova && !(l.k === 0 && ev.some(e => /coleta agendada/.test(sa(e.txt)))));
-      fu.linhas = [...ev.map(e => Object.assign({}, e)).filter(e => !(novas.some(l => l.k > 3) && /^previsao de entrega/.test(sa(e.txt)))), ...novas];
+      fu.linhas = [...ev.map(e => Object.assign({}, e)).filter(e => !(novas.some(l => l.k > 3 && l.k < 7) && /^previsao de entrega/.test(sa(e.txt)))), ...novas];
     }
     if (base) {
       const sem = l => l.filter(e => e !== eu), para = [...new Set(sem([...(base.deEmail === eu ? [] : [base.deEmail]), ...base.para]))];
@@ -20020,9 +20021,10 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   const linhaTxt = l => [br(l.data), l.hora, l.txt].filter(Boolean).join(' - ');
   function corpoHtml() {
     const L = fu.linhas.filter(l => l.data && l.txt).sort((a, b) => (a.data + (a.hora || '99')).localeCompare(b.data + (b.hora || '99')));
-    // destaque: a última atualização que já aconteceu; se nada aconteceu ainda, a primeira
-    const ag = agora(), n = L.filter(l => l.data + (l.hora || '') <= ag.data + ag.hora).length, dst = Math.max(0, n - 1);
-    return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222">${saudacao()},<br><br>Segue programação do transporte rodoviário:<br><br>${fu.refs.map(r => `<b>${H(r)}</b>`).join('<br>')}<br><br>${L.map((l, i) => i === dst ? `<b style="background-color:#ffff00">${H(linhaTxt(l))}</b>` : H(linhaTxt(l))).join('<br>')}${fu.obs.trim() ? '<br><br>' + H(fu.obs.trim()).replace(/\n/g, '<br>') : ''}${fu.fim ? '<br><br><b>Transporte finalizado.</b>' : ''}<br><br>Obrigado.</div>`;
+    // destaque só no que é novo neste envio; o que já foi mandado antes volta ao normal
+    const ag = agora(), n = L.filter(l => l.data + (l.hora || '') <= ag.data + ag.hora).length, nov = L.some(l => l.nova), dst = Math.max(0, n - 1);
+    const realce = (l, i) => nov ? l.nova : i === dst;
+    return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222">${saudacao()},<br><br>Segue programação do transporte rodoviário:<br><br>${fu.refs.map(r => `<b>${H(r)}</b>`).join('<br>')}<br><br>${L.map((l, i) => realce(l, i) ? `<b style="background-color:#ffff00">${H(linhaTxt(l))}</b>` : H(linhaTxt(l))).join('<br>')}${fu.obs.trim() ? '<br><br>' + H(fu.obs.trim()).replace(/\n/g, '<br>') : ''}${fu.fim ? '<br><br><b>Transporte finalizado.</b>' : ''}<br><br>Obrigado.</div>`;
   }
   const corpoTxt = () => paraTexto(new DOMParser().parseFromString(corpoHtml(), 'text/html').body);
   // histórico igual ao "Responder a todos" do Gmail: a última mensagem citada (que já traz as anteriores)
