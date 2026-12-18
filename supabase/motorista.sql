@@ -98,3 +98,18 @@ create policy motorista_fotos_equipe on storage.objects for select to authentica
 -- aviso chega na hora nas telas abertas
 alter publication supabase_realtime add table public.motorista_avisos;
 commit;
+
+-- 18/12/2026 · O cadastro do sistema é aberto e não confirma o e-mail, então "@pinho.com.br" sozinho não prova nada.
+-- Só entram as contas que já existiam nesta data. Para liberar um colega novo, inclua o e-mail dele na função.
+begin;
+create or replace function public.motorista_equipe() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from auth.users u where u.id = auth.uid() and lower(u.email) like '%@pinho.com.br'
+    and u.created_at < timestamptz '2026-12-18 00:00-03');
+$$;
+revoke all on function public.motorista_equipe() from public, anon;
+grant execute on function public.motorista_equipe() to authenticated;
+alter policy motorista_links_equipe  on public.motorista_links  using (public.motorista_equipe()) with check (public.motorista_equipe());
+alter policy motorista_avisos_equipe on public.motorista_avisos using (public.motorista_equipe()) with check (public.motorista_equipe());
+alter policy motorista_fotos_equipe  on storage.objects using (bucket_id = 'motorista-fotos' and public.motorista_equipe());
+commit;
