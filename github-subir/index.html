@@ -21,6 +21,8 @@
   } catch (e) { /* localStorage bloqueado (raro) — cai no escuro (padrão), sem quebrar nada */
     document.documentElement.setAttribute('data-theme', 'dark');
   }
+  // marca: 'pinho' (Pinholog) ou Astrovia, que é o padrão. Também aplicada antes de desenhar.
+  try { if (localStorage.getItem('agenterodo_marca') === 'pinho') document.documentElement.setAttribute('data-marca', 'pinho'); } catch (e) {}
 })();
 </script>
 <script>
@@ -1564,6 +1566,7 @@ header .badges .ar-user-menu button.sair{color:var(--red)!important;}
    (ar-icons-cor.ttf): o texto continua o mesmo, só muda o desenho. */
 @font-face{font-family:'AR Icons';src:url(ar-icons-cor.ttf) format('truetype');font-weight:100 900;font-display:swap;unicode-range:U+1f4b5,U+1f7e3,U+1f4ee,U+1fa7b,U+1f575,U+1f3ed,U+1f4e5,U+1f537,U+1f91d,U+1f30e,U+1f6ab,U+1f4cd,U+1f4d0,U+1f4cc,U+1f4ca,U+1f4ce,U+1f3c1,U+1f4ed,U+23f8,U+2708,U+1f3f7,U+1f464,U+1f4c8,U+1f4dd,U+1f5fa,U+1f4c1,U+1f4e6,U+1faaa,U+23f1,U+1f30d,U+1f4f1,U+1f7e0,U+1f7e2,U+1f4e8,U+2b07,U+1f319,U+1f5bc,U+1f3a5,U+1f648,U+1f6a8,U+1f39b,U+1f389,U+1f4d1,U+1f4c6,U+1f4e4,U+1f4e1,U+1f441,U+1f4bb,U+1f4de,U+1f4e9,U+23ed,U+1f4be,U+1f7e1,U+1f4f7,U+1f44d,U+1f4dc,U+1f4c2,U+1f465,U+1f4c4,U+1f4bc,U+1f4e3,U+1f6f0,U+1f4f2,U+1f4c5,U+270f,U+1f4cb,U+1f4f0,U+1f916,U+1f6c3,U+1f4d7,U+26a1,U+2693,U+2744,U+2702,U+2b06,U+1f9fe,U+1f516,U+2622,U+1f6a6,U+1f6e1,U+1f5d3,U+2728,U+2696,U+1f195,U+1f50e,U+1f4ac,U+1f512,U+1f6a2,U+1f4b0,U+1f514,U+1f3e2,U+1f69b,U+1f535,U+1f3a8,U+1f9d1,U+1f504,U+1f5d1,U+2611,U+2b1c,U+1f69a,U+2b05,U+1f690,U+1f550,U+26a0,U+23f3,U+1f6a7,U+1f4b3,U+1f517,U+1f68c,U+2600,U+274c,U+1f50d,U+2699,U+2709,U+2705,U+26f6,U+1f534,U+1f4d5,U+1f6e3,U+23f0,U+1f3db,U+1f511,U+1f5c4,U+1f5c2,U+1f95a;}
 @font-face{font-family:'JetBrains Mono';src:url(ar-icons-cor.ttf) format('truetype');font-weight:100 900;font-display:swap;unicode-range:U+1f4b5,U+1f7e3,U+1f4ee,U+1fa7b,U+1f575,U+1f3ed,U+1f4e5,U+1f537,U+1f91d,U+1f30e,U+1f6ab,U+1f4cd,U+1f4d0,U+1f4cc,U+1f4ca,U+1f4ce,U+1f3c1,U+1f4ed,U+23f8,U+2708,U+1f3f7,U+1f464,U+1f4c8,U+1f4dd,U+1f5fa,U+1f4c1,U+1f4e6,U+1faaa,U+23f1,U+1f30d,U+1f4f1,U+1f7e0,U+1f7e2,U+1f4e8,U+2b07,U+1f319,U+1f5bc,U+1f3a5,U+1f648,U+1f6a8,U+1f39b,U+1f389,U+1f4d1,U+1f4c6,U+1f4e4,U+1f4e1,U+1f441,U+1f4bb,U+1f4de,U+1f4e9,U+23ed,U+1f4be,U+1f7e1,U+1f4f7,U+1f44d,U+1f4dc,U+1f4c2,U+1f465,U+1f4c4,U+1f4bc,U+1f4e3,U+1f6f0,U+1f4f2,U+1f4c5,U+270f,U+1f4cb,U+1f4f0,U+1f916,U+1f6c3,U+1f4d7,U+26a1,U+2693,U+2744,U+2702,U+2b06,U+1f9fe,U+1f516,U+2622,U+1f6a6,U+1f6e1,U+1f5d3,U+2728,U+2696,U+1f195,U+1f50e,U+1f4ac,U+1f512,U+1f6a2,U+1f4b0,U+1f514,U+1f3e2,U+1f69b,U+1f535,U+1f3a8,U+1f9d1,U+1f504,U+1f5d1,U+2611,U+2b1c,U+1f69a,U+2b05,U+1f690,U+1f550,U+26a0,U+23f3,U+1f6a7,U+1f4b3,U+1f517,U+1f68c,U+2600,U+274c,U+1f50d,U+2699,U+2709,U+2705,U+26f6,U+1f534,U+1f4d5,U+1f6e3,U+23f0,U+1f3db,U+1f511,U+1f5c4,U+1f5c2,U+1f95a;}
+html:root{--c1-rgb:34,211,238;--c2-rgb:255,47,208;--c1:#22d3ee;--c2:#ff2fd0;--fundo:#030305;--v-rgb:6,7,11;--lado:#040508;--lg-rgb:4,5,9;}
 html:root:root{--font-sans:'Inter','AR Icons',system-ui,-apple-system,'Segoe UI',sans-serif;--font-display:'Space Grotesk','Inter','AR Icons',system-ui,sans-serif;--font-mono:'JetBrains Mono','AR Icons',monospace;
   --radius-sm:8px;--radius-md:10px;--radius-lg:14px;--radius-xl:18px;}
 html:root[data-theme="dark"]{color-scheme:dark;
@@ -1767,26 +1770,26 @@ html #quadro-colunas > .bento-card > div:first-child > div:first-child,html #qua
    Preto #030305, azul da marca #22d3ee como cor principal, roxo #ff2fd0 só
    em detalhe, logo original, títulos com brilho e palavra vazada, moldura HUD. */
 html:root[data-theme="dark"]{
-  --bg:#030305;--s1:#090a0f;--s2:#06070b;--s3:#10131a;
+  --bg:var(--fundo);--s1:#090a0f;--s2:#06070b;--s3:#10131a;
   --border:rgba(255,255,255,.08);--border2:rgba(255,255,255,.15);
-  --blue:#22d3ee;--blue2:#22d3ee;--blue3:rgba(34,211,238,.24);--blue4:rgba(34,211,238,.09);--cyan:#22d3ee;
+  --blue:var(--c1);--blue2:var(--c1);--blue3:rgba(var(--c1-rgb),.24);--blue4:rgba(var(--c1-rgb),.09);--cyan:var(--c1);
   --text:#f5f7fa;--text2:#b3bac4;--text3:#8a8f98;
-  --cta:#22d3ee;--cta-ink:#021014;--accent-ink:#021014;--plasma:#ff2fd0;
+  --cta:var(--c1);--cta-ink:#021014;--accent-ink:#021014;--plasma:var(--c2);
   --card-bg:#090a0f;--glass-bg:#090a0f;--glass-bg-strong:#06070b;--dock-bg:#0a0c12;
-  --dz-c1:#22d3ee;--dz-c2:#ff5bd9;--dz-c5:#8f9bff;--dz-seq:34 211 238;--dz-area:rgba(34,211,238,.14);
-  --vidro:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.014)),rgba(6,7,11,.78);
-  --quina:rgba(34,211,238,.75);--brilho:0 0 24px rgba(34,211,238,.55),0 0 60px rgba(34,211,238,.22);
-  --shadow-lg:0 40px 120px -20px rgba(0,0,0,.9),0 0 0 1px rgba(34,211,238,.14);
+  --dz-c1:var(--c1);--dz-c2:#ff5bd9;--dz-c5:#8f9bff;--dz-seq:34 211 238;--dz-area:rgba(var(--c1-rgb),.14);
+  --vidro:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.014)),rgba(var(--v-rgb),.78);
+  --quina:rgba(var(--c1-rgb),.75);--brilho:0 0 24px rgba(var(--c1-rgb),.55),0 0 60px rgba(var(--c1-rgb),.22);
+  --shadow-lg:0 40px 120px -20px rgba(0,0,0,.9),0 0 0 1px rgba(var(--c1-rgb),.14);
 }
 html:root[data-theme="light"]{--cta:#0b7f96;--cta-ink:#fff;--plasma:#c21f9c;--vidro:#fff;--quina:#0e8ba3;--brilho:none;}
 html body{font-feature-settings:normal;}
-::selection{background:rgba(34,211,238,.28);}
+::selection{background:rgba(var(--c1-rgb),.28);}
 html[data-theme="dark"] ::-webkit-scrollbar{width:10px;height:10px;}
 html[data-theme="dark"] ::-webkit-scrollbar-track{background:transparent;}
-html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:linear-gradient(180deg,rgba(34,211,238,.5),rgba(34,211,238,.18));border-radius:99px;border:3px solid #030305;}
+html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:linear-gradient(180deg,rgba(var(--c1-rgb),.5),rgba(var(--c1-rgb),.18));border-radius:99px;border:3px solid var(--fundo);}
 
 /* título: última palavra vazada, como "PORTFÓLIO VIVO" */
-.vz{color:transparent!important;-webkit-text-stroke:1px rgba(34,211,238,.75);text-shadow:none;}
+.vz{color:transparent!important;-webkit-text-stroke:1px rgba(var(--c1-rgb),.75);text-shadow:none;}
 html[data-theme="light"] .vz{-webkit-text-stroke-color:#0b7285;}
 
 /* quinas HUD */
@@ -1805,7 +1808,7 @@ html .dz-hero::before,html #ar-login .ar-form::before{content:'';position:absolu
 /* dashboard */
 html .dz-hero,html .dz-stat,html .dz-card{background:var(--vidro);}
 html .dz-hero{border-radius:4px;border-color:var(--border);}
-html[data-theme="dark"] .dz-hero{background:radial-gradient(90% 120% at 100% 0%,rgba(34,211,238,.16),transparent 62%),radial-gradient(40% 60% at 0% 100%,rgba(255,47,208,.07),transparent 70%),rgba(6,7,11,.82);}
+html[data-theme="dark"] .dz-hero{background:radial-gradient(90% 120% at 100% 0%,rgba(var(--c1-rgb),.16),transparent 62%),radial-gradient(40% 60% at 0% 100%,rgba(var(--c2-rgb),.07),transparent 70%),rgba(var(--v-rgb),.82);}
 html .dz-hero::after{display:block;right:0;left:0;top:0;width:auto;height:64px;border-radius:0;background:linear-gradient(180deg,transparent,var(--dz-area));animation:avScan 7s linear infinite;}
 html .dz-hero-v{font-family:var(--font-display);font-size:76px;font-weight:500;letter-spacing:-.04em;line-height:.95;margin:14px 0 12px;text-shadow:var(--brilho);}
 html .dz-stat-v{font-family:var(--font-display);font-size:29px;font-weight:500;letter-spacing:-.03em;}
@@ -1814,11 +1817,11 @@ html .dz-card h3{font-size:18px;font-weight:500;letter-spacing:-.02em;}
 html .dz-stat,html .dz-card{position:relative;transition:border-color .25s,box-shadow .25s,background .25s;}
 html .dz-stat::after,html .dz-card::before{content:'';position:absolute;top:-1px;left:18px;width:34px;height:1px;background:linear-gradient(90deg,var(--quina),transparent);transition:width .4s;}
 html .dz-stat:hover::after,html .dz-card:hover::before{width:60%;}
-html[data-theme="dark"] .dz-stat[data-dr]:hover,html[data-theme="dark"] .dz-hero[data-dr]:hover,html[data-theme="dark"] .dz-stat-btn:hover{border-color:rgba(34,211,238,.5);box-shadow:0 30px 60px -30px rgba(34,211,238,.35);background:linear-gradient(180deg,rgba(34,211,238,.08),rgba(34,211,238,.015)),rgba(6,7,11,.85);}
+html[data-theme="dark"] .dz-stat[data-dr]:hover,html[data-theme="dark"] .dz-hero[data-dr]:hover,html[data-theme="dark"] .dz-stat-btn:hover{border-color:rgba(var(--c1-rgb),.5);box-shadow:0 30px 60px -30px rgba(var(--c1-rgb),.35);background:linear-gradient(180deg,rgba(var(--c1-rgb),.08),rgba(var(--c1-rgb),.015)),rgba(var(--v-rgb),.85);}
 html .dz-col-f{background:linear-gradient(180deg,var(--dz-c1),rgb(var(--dz-seq) / .25));opacity:.8;border-radius:3px 3px 0 0;}
 html .dz-col.atual .dz-col-f{opacity:1;box-shadow:0 0 22px -2px var(--dz-c1);}
 html .dz-hbar-f,html .dz-meter-f{background:linear-gradient(90deg,rgb(var(--dz-seq) / .45),var(--dz-c1));}
-html[data-theme="dark"] .dz-line{filter:drop-shadow(0 0 6px rgba(34,211,238,.65));}
+html[data-theme="dark"] .dz-line{filter:drop-shadow(0 0 6px rgba(var(--c1-rgb),.65));}
 html .seg .on,html .seg .btn-primary{color:var(--blue)!important;}
 .dz-pdf-host .dz-hero::before,.dz-pdf-host .dz-hero::after,.dz-pdf-host .dz-stat::after,.dz-pdf-host .dz-card::before{display:none!important;}
 .dz-pdf-host .dz-hero,.dz-pdf-host .dz-stat,.dz-pdf-host .dz-card{background:#fff!important;} .dz-pdf-host .dz-hero-v{text-shadow:none!important;}
@@ -1831,13 +1834,13 @@ html .seg .on,html .seg .btn-primary{color:var(--blue)!important;}
 
 /* ── moldura do sistema ── */
 html .nav-brand{padding:8px 8px 22px;gap:12px;}
-html .nav-brand-mark img,html .logo-chip img{width:46px!important;height:46px!important;object-fit:contain;filter:drop-shadow(0 0 10px rgba(34,211,238,.3));transition:transform .5s,filter .5s;}
-html .nav-brand:hover img{transform:scale(1.06);filter:drop-shadow(0 0 20px rgba(34,211,238,.6));}
+html .nav-brand-mark img,html .logo-chip img{width:46px!important;height:46px!important;object-fit:contain;filter:drop-shadow(0 0 10px rgba(var(--c1-rgb),.3));transition:transform .5s,filter .5s;}
+html .nav-brand:hover img{transform:scale(1.06);filter:drop-shadow(0 0 20px rgba(var(--c1-rgb),.6));}
 html .nav-brand-n{font-weight:500;font-size:13px;letter-spacing:.2em;text-transform:uppercase;line-height:1.35;}
 html .nav-brand-s{font-size:11px;letter-spacing:.02em;}
 html .nav-group{font:500 10.5px var(--font-display);letter-spacing:.24em;text-transform:uppercase;color:var(--text3);padding:22px 12px 8px;}
 @media (min-width:1100px){
-  html[data-theme="dark"] .tabs{background:linear-gradient(180deg,rgba(34,211,238,.05),transparent 260px),#040508!important;}
+  html[data-theme="dark"] .tabs{background:linear-gradient(180deg,rgba(var(--c1-rgb),.05),transparent 260px),var(--lado)!important;}
   html .tab{position:relative;transition:color .2s,background .2s,padding .2s!important;}
   html .tab:hover{padding-left:16px!important;}
   html .tab.on{background:linear-gradient(90deg,var(--blue3),transparent)!important;color:var(--text)!important;}
@@ -1860,7 +1863,7 @@ html .pg-sub{font-size:14.5px;color:var(--text2);max-width:620px;line-height:1.5
 
 /* ── botões ── */
 html .btn-primary{position:relative;overflow:hidden;background:var(--cta)!important;border-color:var(--cta)!important;}
-html[data-theme="dark"] .btn-primary{box-shadow:0 0 26px -6px rgba(34,211,238,.7)!important;}
+html[data-theme="dark"] .btn-primary{box-shadow:0 0 26px -6px rgba(var(--c1-rgb),.7)!important;}
 html .btn-primary::after{content:'';position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-18deg);transition:left .6s;pointer-events:none;}
 html .btn-primary:hover{opacity:1;filter:brightness(1.08);} html .btn-primary:hover::after{left:130%;}
 html .seg .btn-primary{box-shadow:inset 0 0 0 1px var(--blue3)!important;background:var(--blue4)!important;} html .seg .btn-primary::after{display:none;}
@@ -1872,7 +1875,7 @@ html .filter-card,html .card,html .pend-box,html .stat-card,html .bento-card{bac
 html .stat-card{position:relative;overflow:hidden;border-radius:4px;padding:20px 22px 24px;animation:avSobe .7s cubic-bezier(.16,1,.3,1) both;transition:border-color .25s,box-shadow .25s;}
 html .stat-card:nth-child(2){animation-delay:.07s;} html .stat-card:nth-child(3){animation-delay:.14s;} html .stat-card:nth-child(4){animation-delay:.21s;}
 html .stat-card::after{content:'';display:block;position:absolute;left:22px;right:22px;bottom:12px;height:2px;border-radius:2px;width:auto;background:repeating-linear-gradient(90deg,transparent 0 calc(20% - 4px),var(--s1) calc(20% - 4px) 20%),linear-gradient(90deg,var(--blue) 0 70%,var(--plasma));opacity:.75;transform-origin:left;animation:avLinha 1.1s .3s cubic-bezier(.16,1,.3,1) both;}
-html[data-theme="dark"] .stat-card:hover{border-color:rgba(34,211,238,.45);box-shadow:0 30px 60px -30px rgba(34,211,238,.4)!important;}
+html[data-theme="dark"] .stat-card:hover{border-color:rgba(var(--c1-rgb),.45);box-shadow:0 30px 60px -30px rgba(var(--c1-rgb),.4)!important;}
 html .stat-num,html .bento-kpis .stat-hero .stat-num{font-family:var(--font-display);font-size:38px!important;font-weight:500;letter-spacing:-.04em;line-height:1;}
 html .stat-lbl{margin-top:5px;color:var(--text2);}
 html .bento-kpis .stat-hero{background:var(--vidro)!important;}
@@ -1883,44 +1886,44 @@ html .bento-kpis .stat-hero{background:var(--vidro)!important;}
 .fx-tabs button.on{background:linear-gradient(0deg,color-mix(in srgb,var(--c) 16%,transparent),transparent);text-shadow:none;}
 .fx-grp{font-family:var(--font-display);font-size:17px;font-weight:500;letter-spacing:-.02em;}
 .fx-card{position:relative;overflow:hidden;background:var(--vidro);transition:border-color .25s,box-shadow .25s,transform .25s;}
-.fx-card::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),rgba(34,211,238,.16),transparent 70%);}
+.fx-card::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),rgba(var(--c1-rgb),.16),transparent 70%);}
 .fx-card:hover::before{opacity:1;}
-.fx-card.ed:hover{border-color:rgba(34,211,238,.55);box-shadow:0 30px 60px -30px rgba(34,211,238,.45);transform:translateY(-2px);background:var(--vidro);}
+.fx-card.ed:hover{border-color:rgba(var(--c1-rgb),.55);box-shadow:0 30px 60px -30px rgba(var(--c1-rgb),.45);transform:translateY(-2px);background:var(--vidro);}
 html[data-theme="light"] .fx-card.ed:hover{border-color:var(--blue2);box-shadow:var(--shadow-md);}
 .fx-cli{font-weight:500;font-size:18px;letter-spacing:-.025em;}
 .fx-bar i{box-shadow:0 0 10px var(--c);}
 html .mk-l:has(img.m){background:#030305;color:#fff;border:1px solid var(--border2);}
 
 /* ── entrada (login): abertura do site ── */
-html #ar-login{color-scheme:dark;background:#030305;--bg:#030305;--s1:#090a0f;--s2:#06070b;--s3:#10131a;--text:#f5f7fa;--text2:#b3bac4;--text3:#8a8f98;--border:rgba(255,255,255,.09);--border2:rgba(255,255,255,.16);--blue:#22d3ee;--blue3:rgba(34,211,238,.22);--blue4:rgba(34,211,238,.09);--cta:#22d3ee;--cta-ink:#021014;--quina:rgba(34,211,238,.8);}
+html #ar-login{color-scheme:dark;background:var(--fundo);--bg:var(--fundo);--s1:#090a0f;--s2:#06070b;--s3:#10131a;--text:#f5f7fa;--text2:#b3bac4;--text3:#8a8f98;--border:rgba(255,255,255,.09);--border2:rgba(255,255,255,.16);--blue:var(--c1);--blue3:rgba(var(--c1-rgb),.22);--blue4:rgba(var(--c1-rgb),.09);--cta:var(--c1);--cta-ink:#021014;--quina:rgba(var(--c1-rgb),.8);}
 html.ar-locked #ar-login{grid-template-columns:minmax(0,1fr) minmax(430px,36vw);}
 #av-gal-login{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 html .ar-scene{background:none;overflow:visible;}
 html .ar-scene::before,html .ar-scene::after{content:'';position:absolute;top:0;bottom:0;width:1px;background:linear-gradient(transparent,rgba(255,255,255,.12) 20% 80%,transparent);}
 html .ar-scene::before{left:56px;} html .ar-scene::after{right:0;}
 html .ar-scene-logo{top:34px;left:56px;gap:14px;animation:avSobe .9s both;}
-html .ar-scene-logo img{width:58px;height:58px;filter:drop-shadow(0 0 14px rgba(34,211,238,.35));}
+html .ar-scene-logo img{width:58px;height:58px;filter:drop-shadow(0 0 14px rgba(var(--c1-rgb),.35));}
 html .ar-scene-logo b{font-weight:500;font-size:15px;letter-spacing:.32em;text-transform:uppercase;}
 html .ar-scene-logo small{display:none;}
 html .ar-scene-copy{left:56px;right:40px;bottom:52px;max-width:none;}
 html .ar-kicker{display:flex;align-items:center;gap:16px;font:500 11px var(--font-display);letter-spacing:.4em;text-transform:uppercase;color:#b3bac4;margin-bottom:24px;animation:avSobe .9s .1s both;}
-html .ar-kicker::before{content:'';width:40px;height:1px;background:linear-gradient(90deg,#22d3ee,transparent);}
+html .ar-kicker::before{content:'';width:40px;height:1px;background:linear-gradient(90deg,var(--c1),transparent);}
 html .ar-scene-copy h2{font-weight:500;font-size:clamp(54px,8.1vw,150px);line-height:.84;letter-spacing:-.055em;text-transform:uppercase;}
-html .ar-scene-copy h2 b{display:block;font-weight:500;color:#fff;text-shadow:0 0 24px rgba(34,211,238,.55),0 0 60px rgba(34,211,238,.22);animation:avSobe 1s .2s cubic-bezier(.16,1,.3,1) both;}
+html .ar-scene-copy h2 b{display:block;font-weight:500;color:#fff;text-shadow:0 0 24px rgba(var(--c1-rgb),.55),0 0 60px rgba(var(--c1-rgb),.22);animation:avSobe 1s .2s cubic-bezier(.16,1,.3,1) both;}
 html .ar-scene-copy h2 span{display:block;-webkit-text-stroke:1px rgba(255,255,255,.34);color:transparent;animation:avSobe 1s .32s cubic-bezier(.16,1,.3,1) both;}
 html .ar-scene-copy p{font-size:17px;line-height:1.6;color:#b3bac4;max-width:520px;margin:30px 0 30px;animation:avSobe 1s .44s both;} html .ar-scene-copy p strong{color:#fff;font-weight:500;}
 .av-faixa{overflow:hidden;border-top:1px solid rgba(255,255,255,.1);padding-top:18px;-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent);mask-image:linear-gradient(90deg,#000 80%,transparent);animation:avSobe 1s .56s both;}
 .av-faixa div{display:flex;width:max-content;animation:avFaixa 38s linear infinite;}
 .av-faixa span{display:flex;align-items:center;gap:26px;padding-right:26px;font:500 12px var(--font-display);letter-spacing:.24em;text-transform:uppercase;color:#8a8f98;white-space:nowrap;}
-.av-faixa span::after{content:'';width:5px;height:5px;border-radius:50%;background:#22d3ee;box-shadow:0 0 10px #22d3ee;} .av-faixa span:nth-child(4n)::after{background:#ff2fd0;box-shadow:0 0 10px #ff2fd0;}
+.av-faixa span::after{content:'';width:5px;height:5px;border-radius:50%;background:var(--c1);box-shadow:0 0 10px var(--c1);} .av-faixa span:nth-child(4n)::after{background:var(--c2);box-shadow:0 0 10px var(--c2);}
 @keyframes avFaixa{to{transform:translateX(-50%)}}
 html .ar-form-side{background:none;padding:32px 56px 32px 40px;position:relative;z-index:2;}
-html #ar-login .ar-form{max-width:430px;padding:38px 36px 30px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015)),rgba(4,5,9,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.09);border-radius:4px;}
+html #ar-login .ar-form{max-width:430px;padding:38px 36px 30px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015)),rgba(var(--lg-rgb),.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.09);border-radius:4px;}
 html .ar-app{display:none;}
 html .ar-form h1{font-weight:500;font-size:34px;letter-spacing:-.045em;line-height:1.05;}
 html .ar-inp input{background:rgba(255,255,255,.035)!important;border-radius:8px!important;}
-html .ar-btn{border-radius:999px;font:500 13.5px var(--font-display);letter-spacing:.16em;text-transform:uppercase;box-shadow:0 0 34px -6px rgba(34,211,238,.75)!important;transition:box-shadow .3s,filter .3s;}
-html .ar-btn:hover{opacity:1;filter:brightness(1.08);box-shadow:0 0 54px -4px rgba(34,211,238,.9)!important;}
+html .ar-btn{border-radius:999px;font:500 13.5px var(--font-display);letter-spacing:.16em;text-transform:uppercase;box-shadow:0 0 34px -6px rgba(var(--c1-rgb),.75)!important;transition:box-shadow .3s,filter .3s;}
+html .ar-btn:hover{opacity:1;filter:brightness(1.08);box-shadow:0 0 54px -4px rgba(var(--c1-rgb),.9)!important;}
 @media (max-width:1000px){
   html.ar-locked #ar-login{grid-template-columns:1fr;grid-template-rows:auto 1fr;}
   html .ar-scene{min-height:330px;} html .ar-scene::before,html .ar-scene::after,.av-faixa,html .ar-scene-copy p{display:none;}
@@ -2119,6 +2122,64 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 #modal-gm-ab .v2-foot{position:sticky;bottom:-22px;z-index:3;background:var(--s1);padding:12px 0 22px;margin-bottom:0;flex-wrap:wrap;}
 #modal-gm-ab .v2-foot .btn{width:auto;}
 @media(max-width:860px){.ab-d{grid-template-columns:1fr;}.gm-grid{grid-template-columns:minmax(0,1fr);}.gm-lista{max-height:46vh;}.gm-papeis label{grid-template-columns:1fr;gap:3px;}.fu-lin{grid-template-columns:1fr 92px 30px;}.fu-lin input[type=text]{grid-column:1/-1;order:5;}}
+
+/* ═══ Tema Pinholog (18/12/2026) ═══
+   Mesmas telas; só muda a marca: azul-marinho e laranja do logo. O tema
+   Astrovia é o padrão e continua igual. Botão: arAlternarMarca(). */
+html:root[data-marca="pinho"]{--c1-rgb:91,140,255;--c2-rgb:255,106,26;--c1:#5b8cff;--c2:#ff6a1a;--fundo:#050a1a;--v-rgb:9,16,38;--lado:#070d22;--lg-rgb:9,16,38;}
+html:root[data-marca="pinho"][data-theme="dark"]{
+  --bg:#050a1a;--s1:#0c1430;--s2:#081026;--s3:#142046;
+  --border:rgba(148,178,255,.13);--border2:rgba(148,178,255,.24);
+  --blue:#6b98ff;--blue2:#5b8cff;--blue3:rgba(91,140,255,.28);--blue4:rgba(91,140,255,.12);--cyan:#6b98ff;
+  --text:#f4f7ff;--text2:#b4c0dc;--text3:#8996b8;
+  --cta:#ff6a1a;--cta-ink:#1c0a00;--accent-ink:#050a1a;--plasma:#ff6a1a;
+  --card-bg:#0c1430;--card-border:rgba(148,178,255,.13);--glass-bg:#0c1430;--glass-bg-strong:#081026;--glass-border:rgba(148,178,255,.14);--dock-bg:#0d1736;
+  --pastel-blue:rgba(91,140,255,.15);--pastel-blue-tx:#a9c3ff;
+  --dz-c1:#5b8cff;--dz-c2:#ff8a3d;--dz-c5:#a99bff;--dz-seq:91 140 255;--dz-area:rgba(91,140,255,.16);
+  --vidro:linear-gradient(180deg,rgba(160,188,255,.07),rgba(160,188,255,.02)),rgba(9,16,38,.82);
+  --quina:rgba(255,106,26,.85);--brilho:0 0 24px rgba(91,140,255,.5),0 0 60px rgba(91,140,255,.2);
+  --shadow-lg:0 40px 120px -20px rgba(0,0,0,.9),0 0 0 1px rgba(91,140,255,.18);
+}
+html:root[data-marca="pinho"][data-theme="light"]{
+  --bg:#f3f6fd;--s1:#ffffff;--s2:#f8faff;--s3:#e9effc;--border:#dfe6f5;--border2:#c5d1ea;
+  --blue:#0a2a9c;--blue2:#1f4fd8;--blue3:rgba(31,79,216,.16);--blue4:#edf2ff;--cyan:#1f4fd8;
+  --text:#0a1433;--text2:#414d6e;--text3:#626e90;
+  --cta:#00187a;--cta-ink:#fff;--plasma:#e2560a;--quina:#ff6a1a;
+  --pastel-blue:#e6edff;--pastel-blue-tx:#0a2a9c;
+  --dz-c1:#1f4fd8;--dz-c2:#e2560a;--dz-seq:31 79 216;--dz-area:rgba(31,79,216,.10);
+}
+html[data-marca="pinho"][data-theme="light"] .vz{-webkit-text-stroke-color:#1f4fd8;}
+html[data-marca="pinho"] .ar-avatar{color:var(--text)!important;}
+html[data-marca="pinho"][data-theme="dark"] .btn-primary{box-shadow:0 0 26px -8px rgba(255,106,26,.75)!important;}
+/* logo original, sem recolorir: sobre fundo escuro ele vai numa placa branca */
+html[data-marca="pinho"] .nav-brand{flex-direction:column;align-items:flex-start;gap:12px;}
+html:root[data-marca="pinho"] .nav-brand-mark,html:root[data-marca="pinho"] .logo-chip{width:auto!important;height:auto!important;background:#fff!important;border-radius:10px!important;padding:8px 11px!important;display:inline-flex;align-items:center;}
+html:root[data-marca="pinho"] .nav-brand-mark img,html:root[data-marca="pinho"] .logo-chip img{width:auto!important;height:30px!important;max-width:none;margin:0!important;filter:none!important;-webkit-mask-image:none!important;mask-image:none!important;}
+html:root[data-marca="pinho"] .logo-chip{padding:6px 8px!important;} html:root[data-marca="pinho"] .logo-chip img{height:20px!important;}
+html:root[data-marca="pinho"][data-theme="light"] .nav-brand-mark{background:none!important;padding:2px 0!important;}
+html[data-marca="pinho"] .nav-brand-n br{display:none;}
+/* login */
+html[data-marca="pinho"] #ar-login{background:#050a1a;--bg:#050a1a;--s1:#0c1430;--s2:#081026;--s3:#142046;--text2:#b4c0dc;--text3:#8996b8;--border:rgba(148,178,255,.14);--border2:rgba(148,178,255,.26);--blue:#6b98ff;--blue3:rgba(91,140,255,.26);--blue4:rgba(91,140,255,.12);--cta:#ff6a1a;--cta-ink:#1c0a00;--quina:rgba(255,106,26,.9);}
+html[data-marca="pinho"] .ar-scene{background:transparent;}
+html[data-marca="pinho"] .ar-scene-logo{background:#fff;border-radius:14px;padding:11px 16px;} html[data-marca="pinho"] .ar-scene-logo>div{display:none;}
+html[data-marca="pinho"] .ar-scene-logo img{width:auto;height:38px;filter:none;}
+html[data-marca="pinho"] .ar-app-logo{width:auto;height:24px;background:#fff;border-radius:8px;padding:7px 9px;box-sizing:content-box;}
+html[data-marca="pinho"] .ar-scrim{background:linear-gradient(180deg,transparent,rgba(5,10,26,.55) 45%,rgba(5,10,26,.82));}
+html[data-marca="pinho"] .ar-btn{box-shadow:0 0 34px -8px rgba(255,106,26,.8)!important;}
+@media (max-width:1000px){html[data-marca="pinho"] .ar-scene-logo img{height:26px;} html[data-marca="pinho"] .ar-scene-logo{padding:8px 11px;border-radius:11px;}}
+/* ícones: o ciano vira azul da Pinholog. São as paletas 4 e 5 da própria fonte:
+   override-colors derruba a aba do Chrome */
+@font-palette-values --ic-pn-escuro{font-family:'AR Icons','JetBrains Mono';base-palette:4;}
+@font-palette-values --ic-pn-claro{font-family:'AR Icons','JetBrains Mono';base-palette:5;}
+html[data-marca="pinho"][data-theme="dark"]{font-palette:--ic-pn-escuro;} html[data-marca="pinho"][data-theme="light"]{font-palette:--ic-pn-claro;}
+html[data-marca="pinho"][data-theme="dark"] .seg .btn-primary{font-palette:--ic-pn-escuro;} html[data-marca="pinho"][data-theme="light"] .seg .btn-primary{font-palette:--ic-pn-claro;}
+/* botão de troca */
+html header .badges #btn-marca{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px 0 10px;border-radius:999px;border:1px solid var(--border2);background:var(--s1);color:var(--text);font:500 12.5px var(--font-sans);cursor:pointer;white-space:nowrap;}
+html header .badges #btn-marca:hover{border-color:var(--blue);background:var(--s3);}
+#btn-marca i,.mr-bola{width:14px;height:14px;flex:none;border-radius:50%;background:linear-gradient(135deg,var(--c1) 50%,var(--c2) 50%);}
+html[data-marca="pinho"] #btn-marca i,html[data-marca="pinho"] .mr-bola{background:linear-gradient(135deg,#1f4fd8 50%,#ff6a1a 50%);}
+.mr-bola{display:inline-block;margin:0 1px;}
+@media (max-width:640px){html header .badges #btn-marca{display:none;}}
 </style>
 
 </head>
@@ -2132,7 +2193,7 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
     
     <div class="ar-scrim"></div>
     <div class="ar-scene-copy">
-      <div class="ar-kicker">Astrovia Solutions · Curitiba / BR</div>
+      <div class="ar-kicker" id="ar-kicker">Astrovia Solutions · Curitiba / BR</div>
       <h2><b>Agente</b><span>Rodoviário</span></h2>
       <p><strong>A solução para o seu transporte.</strong> Do porto e do aeroporto até a porta do cliente, cada carga e cada rota em uma tela só.</p>
       <div class="av-faixa"><div><span>Porto de Santos</span><span>Porto de Paranaguá</span><span>Porto de Itajaí</span><span>Navegantes</span><span>Guarulhos</span><span>Viracopos</span><span>Curitiba</span><span>Joinville</span><span>Porto de Santos</span><span>Porto de Paranaguá</span><span>Porto de Itajaí</span><span>Navegantes</span><span>Guarulhos</span><span>Viracopos</span><span>Curitiba</span><span>Joinville</span></div></div>
@@ -2217,6 +2278,7 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
          cliente. Ver relAlternarTema()/relAplicarTema() no script
          principal — troca o atributo [data-theme] do <html> e salva a
          escolha no localStorage desse navegador. -->
+    <button type="button" id="btn-marca" onclick="arAlternarMarca()"><i></i><span>Astrovia</span></button>
     <button type="button" id="btn-tema" onclick="relAlternarTema()" title="Alternar tema claro/escuro" style="background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:5px;">🌙</button>
   </div>
 </header>
@@ -2277,7 +2339,7 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 </div>
 
 <nav class="tabs" id="app-nav" aria-label="Navegação principal">
-  <div class="nav-brand" id="nav-brand"><div class="nav-brand-mark">AR</div><div><div class="nav-brand-n">Agente<br>Rodoviário</div></div></div>
+  <div class="nav-brand" id="nav-brand"><div class="nav-brand-mark">AR</div><div><div class="nav-brand-n">Agente <br>Rodoviário</div></div></div>
   <div class="nav-group">Operação</div>
   <button class="tab on" data-tab="quadro" data-primary="1" onclick="tab('quadro',this)" title="Quadro"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="lbl">Quadro</span><span class="lbl-s">Quadro</span></button>
   <button class="tab" data-tab="relatorios" data-primary="1" onclick="tab('relatorios',this)" title="Fluxo Operacional"><svg viewBox="0 0 24 24"><path d="M3 6h7M3 12h11M3 18h5"/><circle cx="17" cy="6" r="2.5"/><circle cx="20" cy="12" r="2.5" /><circle cx="12" cy="18" r="2.5"/></svg><span class="lbl">Fluxo Operacional</span><span class="lbl-s">Fluxo</span></button>
@@ -3954,6 +4016,38 @@ function relAlternarTema() {
   try { localStorage.setItem('agenterodo_tema', novo); } catch (e) { /* navegador sem localStorage — troca ainda funciona, só não lembra na próxima visita */ }
   relAtualizarBotaoTema();
   toastMsg(novo === 'dark' ? '🌙 Tema escuro ativado.' : '☀️ Tema claro ativado.');
+}
+
+// ═══════════ MARCA: ASTROVIA ⇄ PINHOLOG (18/12/2026) ═══════════
+// Só aparência: cores, logo, login, animação e plotagem dos caminhões. Vale
+// para este navegador e é independente do claro/escuro. O que sai do sistema
+// (PDF, Excel, link do cliente) continua com a marca escolhida no envio.
+const AR_MARCAS = {
+  astrovia: { nome: 'Astrovia', logo: 'astrovia-logo.png', kicker: 'Astrovia Solutions · Curitiba / BR' },
+  pinho: { nome: 'Pinholog', logo: 'pinholog-logo.png', kicker: 'Pinholog · Transporte Multimodal' },
+};
+function arMarcaAtual() { return document.documentElement.getAttribute('data-marca') === 'pinho' ? 'pinho' : 'astrovia'; }
+function arPintarMarca() {
+  const m = AR_MARCAS[arMarcaAtual()], outra = AR_MARCAS[arMarcaAtual() === 'pinho' ? 'astrovia' : 'pinho'];
+  document.querySelectorAll('header .logo-chip img, .nav-brand-mark img, #ar-logo-img, #ar-logo-img2, #ar-logo-img3').forEach(im => {
+    if (im.getAttribute('src') !== m.logo) im.src = m.logo;
+    if (im.alt) im.alt = m.nome;
+  });
+  const k = document.getElementById('ar-kicker'); if (k) k.textContent = m.kicker;
+  const b = document.getElementById('btn-marca');
+  if (b) { b.lastElementChild.textContent = m.nome; b.title = 'Tema ' + m.nome + '. Clique para mudar para ' + outra.nome; b.setAttribute('aria-label', b.title); }
+  const ic = document.querySelector('link[rel="icon"]'); if (!ic) return;
+  if (arMarcaAtual() === 'astrovia') { ic.href = m.logo; return; }
+  const im = new Image(); // ícone da aba: o "P" do logo
+  im.onload = () => { if (arMarcaAtual() !== 'pinho') return; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, 64, 64, 14); else g.rect(0, 0, 64, 64); g.fill(); g.drawImage(im, 0, 0, 134, 164, 10, 5, 44, 54); ic.href = c.toDataURL(); };
+  im.src = m.logo;
+}
+function arAlternarMarca() {
+  const nova = arMarcaAtual() === 'pinho' ? 'astrovia' : 'pinho';
+  if (nova === 'pinho') document.documentElement.setAttribute('data-marca', 'pinho'); else document.documentElement.removeAttribute('data-marca');
+  try { localStorage.setItem('agenterodo_marca', nova); } catch (e) { /* sem localStorage: vale só até fechar a página */ }
+  arPintarMarca();
+  toastMsg('🎨 Tema ' + AR_MARCAS[nova].nome + ' ativado.');
 }
 
 function relAtualizarBotaoTema() {
@@ -17132,6 +17226,7 @@ function arMontarCabecalho() {
       <div class="ar-user-h"><b id="ar-u-nome">Usuário</b><span id="ar-u-email"></span></div>
       <button type="button" onclick="arCmdAbrir()">${AR_ICO.busca} Buscar em tudo <span class="ar-kbd" style="margin-left:auto;">Ctrl K</span></button>
       <button type="button" onclick="relAlternarTema()">${AR_ICO.lua} Alternar tema</button>
+      <button type="button" onclick="arAlternarMarca()"><i class="mr-bola"></i> Trocar marca: Astrovia / Pinholog</button>
       <button type="button" onclick="arCliente()&&arModoTrocaSenha()">${AR_ICO.chave} Trocar minha senha</button>
       <button type="button" class="sair" onclick="arSair()">${AR_ICO.sair} Sair</button>
     </div>`;
@@ -17204,6 +17299,7 @@ function arCmdAcoes() {
     { ic: AR_ICO.drive, t: 'Conectar Google Drive', s: 'Para puxar os documentos dos processos', fn: () => v2AbrirConfigDrive() },
     { ic: AR_ICO.ia, t: 'Configurar IA (Gemini)', s: 'Chave usada na leitura de documentos', fn: () => abrirConfigIA() },
     { ic: AR_ICO.lua, t: 'Alternar tema claro/escuro', s: '', fn: () => relAlternarTema() },
+    { ic: '<i class="mr-bola"></i>', t: 'Trocar marca: Astrovia / Pinholog', s: '', fn: () => arAlternarMarca() },
     { ic: AR_ICO.sair, t: 'Sair do Agente Rodoviário', s: '', fn: () => arSair() },
   ];
 }
@@ -17261,6 +17357,7 @@ document.addEventListener('keydown', e => {
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('#ar-login animateMotion').forEach(a => a.remove());
   arEl('ar-form').addEventListener('submit', arEnviar);
   arMontarCabecalho();
+  arPintarMarca();
   relAtualizarBotaoTema();
   const sb = arCliente();
   if (document.documentElement.classList.contains('ar-locked')) {
@@ -17903,10 +18000,20 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     };
     im.src = 'astrovia-logo.png';
   })();
+  // Tema Pinholog: cavalo azul-marinho, filete laranja e o logo original numa placa branca
+  const ehPinho = () => document.documentElement.getAttribute('data-marca') === 'pinho';
+  let logoPinho = null; const aoLogoPinho = [];
+  function pedirLogoPinho() { if (pedirLogoPinho.ja) return; pedirLogoPinho.ja = true; const im = new Image(); im.onload = () => { logoPinho = im; aoLogoPinho.splice(0).forEach(f => f()); }; im.src = 'pinholog-logo.png'; }
+  function placaPinho(g, cx, cy, larg) {
+    const alt = larg * 164 / 715, px = larg * .07, py = alt * .3;
+    g.globalAlpha = 1; g.fillStyle = '#fff'; g.beginPath(); if (g.roundRect) g.roundRect(cx - larg / 2 - px, cy - alt / 2 - py, larg + 2 * px, alt + 2 * py, alt * .28); else g.rect(cx - larg / 2 - px, cy - alt / 2 - py, larg + 2 * px, alt + 2 * py); g.fill();
+    if (logoPinho) g.drawImage(logoPinho, cx - larg / 2, cy - alt / 2, larg, alt);
+  }
   function arte(chave, w, h, desenhar) {
+    const pinho = ehPinho(); if (pinho) { chave = 'pn' + chave; pedirLogoPinho(); }
     if (texCache[chave]) return texCache[chave];
     const t = cnv(w, h, desenhar); t.anisotropy = 8;
-    if (!logoPlot) aoLogo.push(() => { const g = t.image.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); desenhar(g, w, h); t.needsUpdate = true; });
+    if (pinho ? !logoPinho : !logoPlot) (pinho ? aoLogoPinho : aoLogo).push(() => { const g = t.image.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); desenhar(g, w, h); t.needsUpdate = true; });
     return texCache[chave] = t;
   }
   function letras(g, txt, x, y, tam, esp, peso) { // texto com espaçamento; devolve a largura
@@ -17917,7 +18024,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   const selo = (g, cx, cy, d) => { if (logoPlot) g.drawImage(logoPlot, cx - d / 2, cy - d / 2, d, d); };
   function rastro(g, w, h, y0, y1, esp) { // fita ciano → roxo que corre pela lateral
     const gr = g.createLinearGradient(0, 0, w, 0);
-    gr.addColorStop(0, 'rgba(34,211,238,0)'); gr.addColorStop(.18, '#22d3ee'); gr.addColorStop(.72, '#22d3ee'); gr.addColorStop(1, '#ff2fd0');
+    const [a1, a2, a0] = ehPinho() ? ['#2f62e8', '#ff6a1a', 'rgba(47,98,232,0)'] : ['#22d3ee', '#ff2fd0', 'rgba(34,211,238,0)'];
+    gr.addColorStop(0, a0); gr.addColorStop(.18, a1); gr.addColorStop(.72, a1); gr.addColorStop(1, a2);
     g.strokeStyle = gr; g.lineCap = 'round';
     [[1, 0, 1], [.38, 1.5, .75], [.16, 2.5, .5]].forEach(([e, d, a]) => { g.globalAlpha = a; g.lineWidth = esp * e; g.beginPath(); g.moveTo(0, y0 + d * esp); g.bezierCurveTo(w * .35, y0 + d * esp, w * .55, y1 + d * esp * .4, w, y1 + d * esp * .4); g.stroke(); });
     g.globalAlpha = 1;
@@ -17925,7 +18033,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   // lateral do baú / contêiner (fundo transparente)
   function arteLateral(C, A, preto) {
     const w = 2048, h = Math.max(256, Math.round(w * A / C));
+    const pn = ehPinho();
     return arte("plLat" + h + (preto ? "p" : ""), w, h, g => {
+      if (pn) { rastro(g, w, h, h * .9, h * .74, h * .034); placaPinho(g, w / 2, h * .42, Math.min(w * .62, h * 2)); return; }
       const longo = w / h > 2.4, d = Math.min(h * .72, w * .34), nome = 'ASTROVIA';
       let tam = h * .27; const dispo = w * .9 - d - h * .08;
       const larg = letras(g, nome, 0, null, tam, .08); if (larg > dispo) tam *= dispo / larg;
@@ -17946,7 +18056,13 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   // faixa opaca: saia lateral e longarinas
   function arteFaixa(comp, alt) {
     const h = 128, w = Math.min(4096, Math.max(512, Math.round(h * comp / alt)));
+    const pn = ehPinho();
     return arte('plFx' + w, w, h, g => {
+      if (pn) {
+        g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#00187a'; g.fillRect(0, h - 22, w, 13); g.fillStyle = '#ff6a1a'; g.fillRect(0, h - 9, w, 9);
+        if (logoPinho) for (let n = Math.max(1, Math.floor(w / 1100)), i = 0; i < n; i++) g.drawImage(logoPinho, w * (i + .5) / n - 157, 17, 314, 72);
+        return;
+      }
       const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, '#151b26'); f.addColorStop(.5, '#0a0d14'); f.addColorStop(1, '#050609'); g.fillStyle = f; g.fillRect(0, 0, w, h);
       const l = g.createLinearGradient(0, 0, w, 0); l.addColorStop(0, '#22d3ee'); l.addColorStop(.75, '#22d3ee'); l.addColorStop(1, '#ff2fd0'); g.fillStyle = l; g.fillRect(0, h - 9, w, 9);
       const t1 = 'ASTROVIA SOLUTIONS', t2 = 'A SOLUÇÃO PARA O SEU TRANSPORTE', a = letras(g, t1, 0, null, 46, .16), b = letras(g, t2, 0, null, 24, .2, 500);
@@ -17960,14 +18076,17 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   }
   // porta da cabine / porta traseira: só o logo e o nome, um sobre o outro
   function arteSelo() {
+    const pn = ehPinho();
     return arte('plSelo', 512, 512, (g, w, h) => {
+      if (pn) { placaPinho(g, w / 2, h / 2, w * .84); return; }
       selo(g, w / 2, h * .4, w * .78);
       g.shadowColor = 'rgba(2,10,16,.8)'; g.shadowBlur = 10; g.fillStyle = '#fff';
       const l = letras(g, 'ASTROVIA', 0, null, 62, .12); letras(g, 'ASTROVIA', (w - l) / 2, h * .86, 62, .12); g.shadowBlur = 0;
     });
   }
   function arteTesta() {
-    return arte('plTesta', 1024, 160, (g, w, h) => { g.fillStyle = '#fff'; const l = letras(g, 'ASTROVIA', 0, null, 108, .2); letras(g, 'ASTROVIA', (w - l) / 2, h / 2, 108, .2); });
+    const pn = ehPinho();
+    return arte('plTesta', 1024, 160, (g, w, h) => { if (pn) { placaPinho(g, w / 2, h / 2, 420); return; } g.fillStyle = '#fff'; const l = letras(g, 'ASTROVIA', 0, null, 108, .2); letras(g, 'ASTROVIA', (w - l) / 2, h / 2, 108, .2); });
   }
 
   // ═════════════ CENA ═════════════
@@ -18086,9 +18205,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     for (let k = 0; k < 4; k++) caixa(1.2, 0.14, 1.0, madeira, C + 2.6, 0.07 + k * 0.15, -(L / 2 + 3.2));
 
     // ── veículo ──
-    const pintura = M({ color: 0x05070b, roughness: 0.28, metalness: 0.35 }); // preto da marca
-    const neon = new T.MeshBasicMaterial({ color: 0x22d3ee }); mats.push(neon);
-    const roxo = new T.MeshBasicMaterial({ color: 0xff2fd0 }); mats.push(roxo);
+    const pintura = M({ color: ehPinho() ? 0x00145f : 0x05070b, roughness: 0.28, metalness: 0.35 }); // preto da marca (azul-marinho na Pinholog)
+    const neon = new T.MeshBasicMaterial({ color: ehPinho() ? 0xff6a1a : 0x22d3ee }); mats.push(neon);
+    const roxo = new T.MeshBasicMaterial({ color: ehPinho() ? 0xffffff : 0xff2fd0 }); mats.push(roxo);
     const adesivo = map => { const m = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }); mats.push(m); return m; };
     // adesivo dos dois lados do veículo, sempre legível de fora
     const doisLados = (w, h, mat, x, y, z) => [1, -1].forEach(s => plano(w, h, mat, x, y, s * z, s < 0 ? Math.PI : 0));
@@ -18669,7 +18788,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   // acompanha a troca de tema claro/escuro do sistema
   new MutationObserver(() => {
     Object.entries(cenas).forEach(([k, c]) => { if (c.rerender) c.rerender(); else v3dMostrar(+k, true); });
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-marca'] });
 })();
 </script>
 <script>
@@ -20799,7 +20918,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     if (gApp === undefined) gApp = criar('av-gal', { fps: 30, dpr: 1.25, densidade: .55, forca: .8, lugar: w => w > 760 ? { fx: .66, fy: .42, s: .92 } : { fx: .74, fy: .4, s: .8 } });
     if (gApp) gApp.ligar();
   }
-  ajustar(); new MutationObserver(ajustar).observe(raiz, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+  ajustar(); new MutationObserver(ajustar).observe(raiz, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-marca'] });
   const bd = document.querySelector('header .badges');
   if (bd) {
     const s = document.createElement('span'); s.className = 'av-sys'; s.innerHTML = '<i></i><span></span>'; bd.insertBefore(s, bd.firstChild);

@@ -7,22 +7,22 @@
   uniform float uT,uI,uPx,uL; uniform mat4 uMV,uP; uniform mat3 uR0,uR1,uR2,uR3;
   attribute vec3 aPos,aStart; attribute vec4 aOrb,aInf;
   varying vec3 vC; varying float vA;
-  const vec3 AZUL=vec3(.133,.827,.933), ROXO=vec3(1.,.184,.816);
+  uniform vec3 AZUL,ROXO,uMeio,uHalo,uTinta,uTinta2; // cores da marca (ver CORES)
   void main(){
     float kind=aInf.x, seed=aInf.y, tint=aInf.z; vec3 alvo, cor; float g=1.;
     if(kind<.5){
       vec3 p=aPos*(1.+.035*sin(uT*1.7+seed*6.2831)+.02*sin(uT*.6)); alvo=p;
       float q=pow(1.-clamp(tint,0.,1.),2.2);
-      vec3 base=seed<.30?ROXO:mix(AZUL,vec3(.16,.46,1.),seed*.55);
+      vec3 base=seed<.30?ROXO:mix(AZUL,uMeio,seed*.55);
       cor=mix(base,vec3(.90,.98,1.),q); g=1.15+q*.9;
     } else if(kind<1.5){
       float a=aOrb.y+uT*aOrb.z; vec3 l=vec3(cos(a)*aOrb.x,sin(a)*aOrb.x,0.)+aPos;
       alvo=(aOrb.w<.5?uR0:aOrb.w<1.5?uR1:aOrb.w<2.5?uR2:uR3)*l;
       cor=tint>.9?ROXO:mix(AZUL,vec3(.75,.97,1.),tint*.6); g=tint>.9?1.2:.95;
-    } else if(kind>2.5){ alvo=vec3(0.); cor=vec3(.07,.46,.74); g=.62+.05*sin(uT*1.7); }
+    } else if(kind>2.5){ alvo=vec3(0.); cor=uHalo; g=.62+.05*sin(uT*1.7); }
     else { alvo=aPos; cor=mix(vec3(.55,.85,1.),ROXO,step(.95,tint)); g=.55; }
     // tema claro: tinta escura sobre branco no lugar de luz sobre preto
-    if(uL>.5){ cor=mix(vec3(.01,.47,.62),vec3(.78,.10,.62),step(.15,cor.r-cor.g)); g=kind>2.5?.22:1.; }
+    if(uL>.5){ cor=mix(uTinta,uTinta2,step(.15,cor.r-cor.g)); g=kind>2.5?.22:1.; }
     float d=clamp(uI*1.55-seed*.55,0.,1.), e=1.-pow(1.-d,3.), voo=step(kind,1.5);
     vec3 p=mix(aStart,alvo,kind>1.5?1.:e); p+=vec3(-aStart.z,0.,aStart.x)*.12*sin(d*3.1416)*voo;
     float v=sin(d*3.1416)*voo; cor=mix(cor,vec3(1.),v*.55*(1.-uL));
@@ -34,6 +34,10 @@
   }`;
   const FRAG = `precision mediump float; varying vec3 vC; varying float vA; uniform float uF,uLf;
   void main(){ float d=length(gl_PointCoord-vec2(.5)); if(d>.5)discard; float c=smoothstep(.5,0.,d); float a=min(c*c*vA*uF,1.); gl_FragColor=vec4(vC*a,a*uLf); }`;
+  const CORES = {
+    astrovia: { AZUL: [.133, .827, .933], ROXO: [1, .184, .816], uMeio: [.16, .46, 1], uHalo: [.07, .46, .74], uTinta: [.01, .47, .62], uTinta2: [.78, .10, .62] },
+    pinho: { AZUL: [.30, .52, 1], ROXO: [1, .42, .10], uMeio: [.10, .25, .95], uHalo: [.08, .20, .72], uTinta: [.03, .15, .62], uTinta2: [.89, .34, .04] },
+  };
   const ANEIS = [[1.55, [1.18, 0, -.62], .16, .05], [2.05, [1.22, .1, -.55], -.11, .08], [2.6, [1.1, -.12, -.7], .07, .12], [3.25, [1.3, .05, -.5], -.045, .2]];
 
   function euler(x, y, z) {
@@ -66,6 +70,9 @@
     [['aPos', 3, 0], ['aStart', 3, 12], ['aOrb', 4, 24], ['aInf', 4, 40]].forEach(([n, q, off]) => { const l = gl.getAttribLocation(pr, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, q, gl.FLOAT, false, 56, off); });
     const u = n => gl.getUniformLocation(pr, n), U = { t: u('uT'), i: u('uI'), px: u('uPx'), mv: u('uMV'), p: u('uP'), f: u("uF"), l: u("uL"), lf: u("uLf") };
     ANEIS.forEach((a, i) => gl.uniformMatrix3fv(u('uR' + i), false, euler(...a[1])));
+    let marca = '';
+    const pintar = () => { const m = document.documentElement.getAttribute('data-marca') === 'pinho' ? 'pinho' : 'astrovia'; if (m === marca) return; marca = m; Object.entries(CORES[m]).forEach(([k, v]) => gl.uniform3fv(u(k), v)); };
+    pintar();
     gl.uniform1f(U.f, o.forca || .85);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
     const parado = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -91,7 +98,7 @@
       const lg = o.lugar(L, A), s = lg.s, vh = 2 * 9.5 * tg, vw = vh * L / A, r = euler(tx, ty + (parado ? 0 : Math.sin(T * .05) * .35), 0);
       gl.uniformMatrix4fv(U.mv, false, [r[0] * s, r[1] * s, r[2] * s, 0, r[3] * s, r[4] * s, r[5] * s, 0, r[6] * s, r[7] * s, r[8] * s, 0, (lg.fx - .5) * vw, (.5 - lg.fy) * vh, -9.5, 1]);
       const f = 1 / tg, n = .05, F = 80; gl.uniformMatrix4fv(U.p, false, [f * A / L, 0, 0, 0, 0, f, 0, 0, 0, 0, (F + n) / (n - F), -1, 0, 0, 2 * F * n / (n - F), 0]);
-      gl.uniform1f(U.t, T); gl.uniform1f(U.i, intro); gl.uniform1f(U.px, dpr * Math.max(.5, Math.min(1, A / 820)));
+      pintar(); gl.uniform1f(U.t, T); gl.uniform1f(U.i, intro); gl.uniform1f(U.px, dpr * Math.max(.5, Math.min(1, A / 820)));
       const claro = !o.escuro && document.documentElement.getAttribute("data-theme") === "light" ? 1 : 0;
       gl.uniform1f(U.l, claro); gl.uniform1f(U.lf, claro);
       gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.POINTS, 0, total);
