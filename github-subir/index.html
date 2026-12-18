@@ -20372,6 +20372,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         ${lido && !it.lendo && !reg ? `<div class="ab-lido">${lido}</div>` : ''}
         ${!reg && !it.lendo && !it.linha && !it.criado ? (f => f.length ? `<p>⚠️ Não achei: ${f.join(', ')}. Dá para completar depois.</p>` : '')(['cliente', 'cnpj', 'volume', 'peso', 'nf', 'localColeta', 'localEntrega', 'vencimentoArmazenagem'].filter(c => !val[c]).map(c => ROT[c])) : ''}
         ${it.id && !reg && !it.linha && !it.criado && !meu.criando ? `<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" data-form="${k}" style="width:auto;">➕ Abrir o formulário deste processo</button></div>` : ''}
+        ${it.sumiu ? `<p>⚠️ <b>Este processo sumiu da planilha.</b> Ele entrou na linha ${H(it.sumiu)}, mas outra pessoa usou a mesma linha logo depois.</p>` : ''}
+        ${!reg && (it.linha || it.criado) && !meu.criando ? `<div style="margin-top:8px;"><button class="btn ${it.completo ? 'btn-ghost' : 'btn-primary'} btn-sm" data-compl="${k}" style="width:auto;">✏️ ${it.completo ? 'Abrir de novo' : 'Completar as informações'}</button></div>` : ''}
         ${it.id ? `<p><a href="https://drive.google.com/drive/folders/${it.id}" target="_blank" rel="noopener">📁 Ver a pasta no Drive ↗</a></p>` : ''}</div>`;
     };
     const falta = meu.its.some(i => !i.id), abreForm = !reg && meu.its.some(i => !i.linha), novos = meu.its.filter(i => !i.ex), move = gs.some(g => g.mover.length), dup = new Set(gs.filter(g => g.cli).map(g => so(g.cli))).size > 1;
@@ -20399,6 +20401,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     if ($('ab-todos')) $('ab-todos').onclick = () => { $('ab-in').value = meu.its.map(i => i.ref).concat(meu.citadas).join(', '); buscarRefs(); };
     cp.querySelectorAll('[data-ia]').forEach(a => { a.onclick = e => { e.preventDefault(); abrirConfigIA(); }; });
     cp.querySelectorAll('[data-form]').forEach(b => { b.onclick = () => formulario(meu.its[+b.dataset.form]); });
+    cp.querySelectorAll('[data-compl]').forEach(b => { b.onclick = () => completar(meu, meu.its[+b.dataset.compl]); });
     cp.querySelectorAll('[data-anx]').forEach(c => { c.onchange = async () => { const [i, j] = c.dataset.anx.split(',').map(Number), it = meu.its[i], x = it.anx[j]; x.on = c.checked; try { if (x.on) await abrirAnexo(x); } catch (e) { x.on = false; x.nota = 'não consegui baixar: ' + e.message; } pintarAb(); it.leitura = lerDocs(it); }; });
     const liga = (id, fn) => { if ($(id)) $(id).onchange = async e => { fn(e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim()); await chutarDestino(meu); pintarAb(); }; };
     meu.its.forEach((it, k) => {
@@ -20476,7 +20479,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   async function abrirVarios(meu) {
     if (meu.criando) return; const cfg = relConfigEscrita(), diz = t => { meu.msg = t; const e = $('ab-msg'); if (e && ab === meu) e.innerHTML = t; };
     if (!cfg.url || !cfg.token) { diz('⚠️ Falta configurar a Conexão de Escrita.'); pintarAb(); return; }
-    meu.criando = true; pintarAb(); const total = porAbrir(meu).length; let n = 0, feitos = 0;
+    meu.criando = true; pintarAb(); const total = porAbrir(meu).length; let n = 0, feitos = 0, seguir = false;
     const espera = async (it, ate) => { for (;;) { const l = await naPlanilha(it); if (l) return l; if (Date.now() >= ate) return null; await new Promise(r => setTimeout(r, 2500)); } };
     try {
       for (const it of porAbrir(meu)) {
@@ -20488,12 +20491,36 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
         if (!janelinha()) throw new Error('o navegador bloqueou a janelinha de gravação. Libere os pop-ups deste site (ícone na barra de endereço)');
         it.mandou = Date.now(); const d = await relChamarGasViaFormulario(cfg.url, { token: cfg.token, acao: 'criarLinha', campos: paraGravar(it) });
         if (d && d.erro) { it.mandou = 0; throw new Error(`${it.ref}: ${d.erro}`); }
-        if (!await espera(it, Date.now() + 120000)) throw new Error(`a planilha ainda não confirmou ${it.ref}. Se a janelinha pediu login, entre com a conta da empresa`);
-        it.criado = true; feitos++; pintarAb();
+        if (!(l = await espera(it, Date.now() + 120000))) throw new Error(`a planilha ainda não confirmou ${it.ref}. Se a janelinha pediu login, entre com a conta da empresa`);
+        it.criado = true; it.sumiu = 0; it.nLinha = l.linha; feitos++; pintarAb();
       }
-      diz(`✅ ${feitos} processo(s) aberto(s) no sistema.`); toastMsg(`✅ ${feitos} processo(s) aberto(s) no sistema.`);
+      // a planilha é de todos: se alguém digitava na mesma linha, o processo entra e some em seguida
+      diz('⏳ Conferindo se todos ficaram na planilha…'); await new Promise(r => setTimeout(r, meu.pausa ?? 8000));
+      for (const it of meu.its.filter(i => i.criado)) if (await naPlanilha(it) === null) { it.criado = false; it.mandou = 0; it.sumiu = it.nLinha || '?'; feitos--; }
+      const foi = meu.its.filter(i => i.sumiu);
+      if (foi.length) throw new Error(`${foi.map(i => i.ref).join(', ')} entrou, mas sumiu da planilha porque outra pessoa usou a mesma linha`);
+      diz(`✅ ${feitos} processo(s) aberto(s) no sistema.`); seguir = true; toastMsg(`✅ ${feitos} processo(s) aberto(s) no sistema.`);
     } catch (e) { diz(`⚠️ Parei em ${feitos} de ${total}: ${H(e.message)}. Clique em <b>Abrir os que faltam</b> para continuar; os já abertos não se repetem.`); }
     meu.criando = false; pintarAb(); if (feitos && relClientesSelecionados.length) relBuscar();
+    const prim = meu.its.find(i => i.criado && !i.completo); // já abre a ficha para terminar de preencher, um atrás do outro
+    if (seguir && prim && ab === meu && $('modal-gm-ab').style.display !== 'none') completar(meu, prim);
+  }
+  async function completar(meu, it) {
+    const diz = t => { meu.msg = t; if (ab === meu) pintarAb(); };
+    try {
+      const l = await naPlanilha(it); // pega a linha de agora: ela pode ter mudado de lugar
+      if (!l) { if (l === null) { it.sumiu = it.nLinha || (it.linha && it.linha.linha) || '?'; it.criado = false; it.mandou = 0; it.linha = null; } $('modal-gm-ab').style.display = 'flex'; diz(l === null ? `⚠️ ${H(it.ref)} não está mais na planilha.` : `⚠️ Não consegui buscar o ${H(it.ref)}. Tente de novo.`); return; }
+      const q = await fetch(`${SB_URL}/rest/v1/relatorios_dados?select=*&origem_planilha=eq.atual&linha=eq.${l.linha}`, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store' });
+      const row = q.ok && (await q.json())[0]; if (!row || !refsDe(row.referencia).some(y => norm(y) === it.alvo[0])) throw new Error('linha');
+      const r = relMapRegistroSupabase(row); let i = relRegistros.findIndex(x => x._linha === r._linha && (x.origemPlanilha || 'atual') === 'atual'); if (i < 0) i = relRegistros.push(r) - 1; else relRegistros[i] = r;
+      meu.its.forEach(x => { x.form = false; x.compl = null; }); it.compl = r; $('modal-gm-ab').style.display = 'none'; relAbrirEditarLinha(i); dica(meu, it);
+    } catch (e) { $('modal-gm-ab').style.display = 'flex'; diz(`⚠️ Não consegui abrir a ficha do ${H(it.ref)}. Tente de novo.`); }
+  }
+  const aCompletar = meu => meu.its.filter(i => (i.criado || i.linha) && !i.completo);
+  function dica(meu, it, antes) {
+    const l = meu.its.filter(i => i.criado || i.linha), p = aCompletar(meu).filter(i => i !== it);
+    $('edt-msg').innerHTML = `${antes || ''}✏️ <b>${H(it.ref)}</b>${l.length > 1 ? ` (${l.indexOf(it) + 1} de ${l.length})` : ''}: complete o que falta e salve.${p.length ? ` <button type="button" class="btn btn-ghost btn-sm" id="edt-pula" style="width:auto;margin-left:6px;">Ir para ${H(p[0].ref)} sem salvar</button>` : ''}`;
+    if ($('edt-pula')) $('edt-pula').onclick = () => { it.completo = true; completar(meu, p[0]); };
   }
   function formulario(it) {
     const val = camposDe(it), aberto = $('modal-rel-editar').style.display === 'flex' && relEdtModo === 'criar' && !ab.its.some(i => i.form);
@@ -20506,7 +20533,13 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   const _salvar = relSalvarEdicaoOuNovo;
   relSalvarEdicaoOuNovo = async function () {
     const it = relEdtModo === 'criar' && ab && ab.its.find(i => i.form), meu = ab;
+    const cp = relEdtModo === 'editar' && ab && ab.its.find(i => i.compl && i.compl === relEdtRegistroAtual);
     const r = await _salvar.apply(this, arguments);
+    if (cp && ab === meu && cp.compl === relEdtRegistroAtual) {
+      const t = $('edt-msg').textContent.trim();
+      if (/^✅/.test(t)) { cp.completo = true; cp.compl = null; const p = aCompletar(meu)[0]; if (p) setTimeout(() => { if (ab === meu) completar(meu, p); }, 1200); }
+      else if (/^ℹ/.test(t)) dica(meu, cp, 'ℹ️ Nada foi alterado. ');
+    }
     if (it && /^✅/.test($('edt-msg').textContent.trim())) {
       it.criado = true; it.form = false; const falta = meu.its.filter(i => !i.criado && !i.linha).length;
       if (falta && ab === meu) { meu.msg = `✅ ${H(it.ref)} criado. Falta(m) ${falta}.`; setTimeout(() => { pintarAb(); $('modal-gm-ab').style.display = 'flex'; }, 1000); }
