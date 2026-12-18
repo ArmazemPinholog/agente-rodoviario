@@ -2074,6 +2074,11 @@ html .fc-card{border-radius:16px;padding:16px 18px;} html .fc-card h5{font:500 1
 .gm-cel small{font-weight:500;color:inherit!important;opacity:.85;}
 .gm-leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--text2);margin:0 0 10px;}
 .gm-junto{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-radius:14px;padding:10px 14px;margin-bottom:12px;background:var(--pastel-blue);color:var(--pastel-blue-tx);font-size:12.5px;}
+@media(min-width:761px){#rel-kanban-tabs .fx-tabs{gap:5px;flex-wrap:wrap;overflow:visible;margin-bottom:6px;} #rel-kanban-tabs .fx-tabs button{padding:9px 10px;gap:6px;font-size:13px;}}
+.kpi-barra{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;border:1px solid var(--border);border-radius:16px;background:var(--vidro);}
+.kpi-barra p{flex:1 1 260px;margin:0;font-size:12.5px;line-height:1.5;color:var(--text2);} .kpi-barra .btn{width:auto;} .kpi-barra label{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text2);} .kpi-barra select{width:auto;min-width:150px;}
+.kpi-falta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;} .kpi-falta small{font-size:11.5px;color:var(--text3);} .kpi-falta span{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--pastel-orange);color:var(--pastel-orange-tx);}
+@media(max-width:640px){.kpi-barra .btn,.kpi-barra label{flex:1 1 100%;} .kpi-barra select{flex:1;}}
 .gm-junto span{flex:1;min-width:200px;}.gm-junto .btn{width:auto;}
 .gm-atencao .btn{width:auto;margin-left:6px;}
 #modal-gm-fu .v2-foot,#modal-gm-lote .v2-foot{position:sticky;bottom:-22px;z-index:3;background:var(--s1);padding:12px 0 22px;margin-bottom:0;flex-wrap:wrap;}
@@ -9266,6 +9271,80 @@ function relStatusOpcoesParaSetor(setorValor) {
   });
 }
 
+// ═══ Aba "Falta KPI" (18/12/2026) ═══
+// Lista os processos com vencimento/horários de KPI em branco, para marcar
+// vários e mandar ler os e-mails (gmLerVarios). Só cobra a etapa que já passou:
+// quem ainda aguarda liberação não aparece por causa da liberação. O vencimento
+// só conta na VALMET. Nada é gravado aqui: a gravação é no clique em "Gravar".
+const KPI_ABA = '__kpi', KPI_MAX = 60;
+const KPI_GRUPOS = ['Faltam horários', 'Falta só o vencimento'];
+const KPI_VENC = 'Vencimento';
+function kpiFalta(r) {
+  const st = relNormStatus(r.status), f = [], tem = (d, h) => String(d || '').trim() && String(h || '').trim();
+  if (r._linha === undefined || r._linha === null || (r.origemPlanilha && r.origemPlanilha !== 'atual')) return f;
+  if (r.statusProcesso === 'CANCELADO' || st.includes('cancelado')) return f;
+  const liberou = !!st && !st.includes('aguardando liberacao');
+  const programou = liberou && !/aguardando agendamento|processo liberado|falta motorista/.test(st);
+  if (!tem(r.dataRecebimento, r.horaRecebimento)) f.push('Recebimento');
+  if (!tem(r.data1Resposta, r.hora1Resposta)) f.push('1ª resposta');
+  if (liberou && !tem(r.dataLiberacao, r.horaLiberacao)) f.push('Liberação');
+  if (programou && !tem(r.dataProgramacao, r.horaProgramacao)) f.push('Programação');
+  if (liberou && /valmet/i.test(r.cliente || '') && !String(v2Val(r, 'VENCIMENTO DE ARMAZENAGEM') || '').trim()) f.push(KPI_VENC);
+  return f;
+}
+const kpiGrupo = r => KPI_GRUPOS[kpiFalta(r).some(f => f !== KPI_VENC) ? 0 : 1];
+const kpiTimeDe = r => String(r.equipe || '').trim() || 'Sem time';
+// Time escolhido na aba; começa no ELITE e lembra a última escolha neste navegador
+function kpiTime() {
+  let t = 'ELITE'; try { t = localStorage.getItem('agenterodo_kpi_time') || t; } catch (e) {}
+  return t === '*' || relRegistros.some(r => kpiTimeDe(r) === t) ? t : '*';
+}
+function kpiTrocarTime(t) { try { localStorage.setItem('agenterodo_kpi_time', t); } catch (e) {} relRenderKanban(); }
+let _kpiTimeVez = '*'; // calculado uma vez por desenho da tela
+const kpiNaLista = r => (_kpiTimeVez === '*' || kpiTimeDe(r) === _kpiTimeVez) && kpiFalta(r).length > 0;
+function kpiAbaBotao() {
+  _kpiTimeVez = kpiTime();
+  const on = relKanbanTabAtual === KPI_ABA, n = relRegistros.filter(kpiNaLista).length;
+  return `<button role="tab" aria-selected="${on}" class="${on ? 'on' : ''}" style="--c:#e0a100" onclick="relKanbanTrocarTab('${KPI_ABA}')" title="Processos com vencimento ou horários de KPI em branco"><i></i>Falta KPI <b>${n.toLocaleString('pt-BR')}</b></button>`;
+}
+// Na ordem em que aparecem na tela, respeitando o filtro de texto
+function kpiVisiveis() {
+  const l = relRegistros.filter(r => r.__v2vis !== false && kpiNaLista(r)).map(r => ({ r, g: KPI_GRUPOS.indexOf(kpiGrupo(r)) }));
+  return l.sort((a, b) => a.g - b.g || b.r._linha - a.r._linha).map(x => x.r);
+}
+const kpiLegivel = r => !!String(r.referencia || '').trim();
+const kpiMarcados = () => kpiVisiveis().filter(r => kpiLegivel(r) && relLinhasSelecionadas.has(r._linha));
+// Marca o próximo bloco de até 60 (limite da leitura de e-mails)
+function kpiProximoBloco() {
+  const l = kpiVisiveis().filter(kpiLegivel), ult = l.reduce((m, r, i) => relLinhasSelecionadas.has(r._linha) ? i : m, -1);
+  const ini = ult + 1 >= l.length ? 0 : ult + 1;
+  return { l, ini, fim: Math.min(ini + KPI_MAX, l.length) };
+}
+function kpiMarcar() {
+  const { l, ini, fim } = kpiProximoBloco(), todos = l.length <= KPI_MAX, limpa = todos && l.length && l.every(r => relLinhasSelecionadas.has(r._linha));
+  relLinhasSelecionadas.clear();
+  if (!limpa) (todos ? l : l.slice(ini, fim)).forEach(r => relLinhasSelecionadas.add(r._linha));
+  relRenderBarraLote();
+}
+function kpiAnalisar() {
+  const s = kpiMarcados();
+  if (!s.length) { toastMsg('⚠️ Marque os processos que quer analisar.'); return; }
+  if (s.length > KPI_MAX) { toastMsg(`⚠️ Marque até ${KPI_MAX} processos por vez.`); return; }
+  gmLerVarios(s);
+}
+function kpiBarra() {
+  const el = document.getElementById('kpi-barra'); if (!el) return;
+  const times = new Map(); relRegistros.forEach(r => { if (kpiFalta(r).length) times.set(kpiTimeDe(r), (times.get(kpiTimeDe(r)) || 0) + 1); });
+  const tot = [...times.values()].reduce((a, b) => a + b, 0), op = [...times].sort((a, b) => b[1] - a[1]);
+  if (_kpiTimeVez !== '*' && !times.has(_kpiTimeVez)) op.unshift([_kpiTimeVez, 0]);
+  const { l, ini, fim } = kpiProximoBloco(), n = kpiMarcados().length, todos = l.length <= KPI_MAX;
+  const rot = !todos ? `Marcar do ${ini + 1} ao ${fim} (de ${l.length})` : n && n === l.length ? 'Desmarcar todos' : `Marcar todos (${l.length})`;
+  el.innerHTML = `<label>Time <select class="form-control" onchange="kpiTrocarTime(this.value)"><option value="*" ${_kpiTimeVez === '*' ? 'selected' : ''}>Todos (${tot})</option>${op.map(([t, q]) => `<option value="${escH(t)}" ${t === _kpiTimeVez ? 'selected' : ''}>${escH(t)} (${q})</option>`).join('')}</select></label>
+    <p>Marque os processos e mande analisar: o sistema lê os e-mails de cada referência e sugere o que falta. Só grava depois que você conferir.</p>
+    <button type="button" class="btn btn-ghost" onclick="kpiMarcar()" ${l.length ? '' : 'disabled'}>${rot}</button>
+    <button type="button" class="btn btn-primary" onclick="kpiAnalisar()" ${n ? '' : 'disabled'}>📩 Analisar ${n ? n + ' marcado(s)' : 'marcados'}</button>`;
+}
+
 function relKanbanTrocarTab(status) {
   relKanbanTabAtual = status;
   relRenderKanban();
@@ -9291,18 +9370,25 @@ function relRenderKanban() {
     const qtd = relRegistros.filter(r => r.statusProcesso === status).length;
     const on = status === relKanbanTabAtual;
     return `<button role="tab" aria-selected="${on}" class="${on ? 'on' : ''}" style="--c:${info.cor}" onclick="relKanbanTrocarTab('${status}')"><i></i>${info.rotulo} <b>${qtd.toLocaleString('pt-BR')}</b></button>`;
-  }).join('') + '</div>';
+  }).join('') + kpiAbaBotao() + '</div>';
+  const abaKpi = relKanbanTabAtual === KPI_ABA;
+  elTabs.insertAdjacentHTML('beforeend', abaKpi ? '<div id="kpi-barra" class="kpi-barra"></div>' : '');
 
   const doTab = relRegistros
     .map((r, i) => ({ r, i }))
-    .filter(({ r }) => r.statusProcesso === relKanbanTabAtual);
+    .filter(({ r }) => abaKpi ? kpiNaLista(r) : r.statusProcesso === relKanbanTabAtual);
+  if (abaKpi) doTab.sort((a, b) => b.r._linha - a.r._linha); // os mais recentes primeiro
 
+  if (!doTab.length && abaKpi) {
+    elCards.innerHTML = '<div style="grid-column:1/-1;font-size:13px;color:var(--text2);text-align:center;padding:28px;">✅ Nenhum processo com KPI faltando aqui.</div>';
+    return;
+  }
   if (!doTab.length) {
     elCards.innerHTML = `<div style="grid-column:1/-1;font-size:11px;color:var(--text3);text-align:center;padding:20px;">Nenhum processo em "${REL_STATUS_PROCESSO_INFO[relKanbanTabAtual].rotulo}" agora.</div>`;
     return;
   }
 
-  const info = REL_STATUS_PROCESSO_INFO[relKanbanTabAtual];
+  const infoAba = REL_STATUS_PROCESSO_INFO[relKanbanTabAtual];
 
   // Adicionado em 31/08/2026 — a pedido do cliente ("separar dentro do
   // setor os processos por status, tipo CHEGADA NO CLIENTE, EM
@@ -9321,7 +9407,7 @@ function relRenderKanban() {
   const SEM_STATUS_CHAVE = '__sem_status__';
   const gruposMap = new Map(); // chave normalizada -> { rotulo, itens: [{r,i}] }
   doTab.forEach(item => {
-    const statusTexto = (item.r.status || '').toString().trim();
+    const statusTexto = abaKpi ? kpiGrupo(item.r) : (item.r.status || '').toString().trim();
     const chave = statusTexto ? relNormStatus(statusTexto) : SEM_STATUS_CHAVE;
     if (!gruposMap.has(chave)) gruposMap.set(chave, { rotulo: statusTexto || 'Sem status definido', itens: [] });
     gruposMap.get(chave).itens.push(item);
@@ -9333,7 +9419,7 @@ function relRenderKanban() {
   });
   Array.from(gruposMap.keys())
     .filter(k => k !== SEM_STATUS_CHAVE && !ordemChaves.includes(k))
-    .sort((a, b) => gruposMap.get(a).rotulo.localeCompare(gruposMap.get(b).rotulo, 'pt-BR'))
+    .sort((a, b) => abaKpi ? KPI_GRUPOS.indexOf(gruposMap.get(a).rotulo) - KPI_GRUPOS.indexOf(gruposMap.get(b).rotulo) : gruposMap.get(a).rotulo.localeCompare(gruposMap.get(b).rotulo, 'pt-BR'))
     .forEach(k => ordemChaves.push(k));
   if (gruposMap.has(SEM_STATUS_CHAVE)) ordemChaves.push(SEM_STATUS_CHAVE);
 
@@ -9345,6 +9431,7 @@ function relRenderKanban() {
     const grupo = gruposMap.get(chave);
     const cabecalhoHtml = `<div class="fx-grp">${escH(String(grupo.rotulo).charAt(0).toUpperCase() + String(grupo.rotulo).slice(1).toLowerCase())} <span>${grupo.itens.length}</span></div>`;    const cardsHtml = grupo.itens.map(({ r, i }) => {
       const podeEditar = r._linha !== undefined && r._linha !== null;
+      const info = infoAba || REL_STATUS_PROCESSO_INFO[r.statusProcesso] || REL_STATUS_PROCESSO_INFO.PROGRAMACAO;
       const rota = (r.localColeta && r.localEntrega) ? `${escH(r.localColeta)} → ${escH(r.localEntrega)}` : '';
       // Corrigido em 31/08/2026 — a pedido do cliente ("quero poder
       // clicar nos cards do processo e abrir como se fosse realmente um
@@ -9359,6 +9446,7 @@ function relRenderKanban() {
       <div class="fx-top"><span class="fx-set"><i></i>${info.rotulo}</span>${r.equipe ? `<span>${escH(r.equipe)}</span>` : ''}</div>
       <div><div class="fx-cli" title="${escH(r.cliente || '')}">${escH(r.cliente || 'Sem cliente')}</div><div class="fx-ref">${escH(r.referencia || '—')}</div></div>
       ${podeEditar ? `<button type="button" class="v2-st-chip" onclick="event.stopPropagation();v2StatusRapido(${i}, this)" title="Mudar o status sem abrir o processo"><span>${escH(r.status || 'Definir status')}</span> ▾</button>` : ''}
+      ${abaKpi ? `<div class="kpi-falta"><small>Falta</small>${kpiFalta(r).map(f => `<span>${f}</span>`).join('')}${String(r.referencia || '').trim() ? '' : '<span>Referência</span>'}</div>` : ''}
       ${rota || r.dataCarregamento ? `<div class="fx-inf">${rota ? `<div><span>📍 Rota</span><b title="${rota}">${rota}</b></div>` : ''}${r.dataCarregamento ? `<div><span>📅 Coleta</span><b>${escH(relFormatarDataBR(r.dataCarregamento))}</b></div>` : ''}</div>` : ''}
       <div class="fx-pe" title="Progresso do processo"><div class="fx-bar"><i style="width:${info.progresso}%"></i></div>${info.progresso}%</div>
       ${podeEditar ? '' : `<span class="fx-ref">Aguardando próxima sincronização pra editar</span>`}
@@ -13933,6 +14021,7 @@ function relFiltroRapidoAplicar() {
     const tot = (relRegistros || []).length;
     info.textContent = !tot ? '' : (termos.length ? `${v2Fmt(visiveis)} de ${v2Fmt(tot)} processos` : `${v2Fmt(tot)} processos`);
   }
+  kpiBarra();
 }
 function relSelecionarVisiveis() {
   const regs = (relRegistros || []).filter(r => r.__v2vis !== false && r._linha !== undefined && r._linha !== null);
@@ -14068,12 +14157,14 @@ function v2RenderDock() {
 relRenderBarraLote = function () {
   v2SincronizarCaixas();
   v2RenderDock();
+  kpiBarra();
 };
 const _v2LimparSelOrig = relLimparSelecaoLote;
 relLimparSelecaoLote = function () {
   relLinhasSelecionadas.clear();
   v2SincronizarCaixas();
   v2RenderDock();
+  kpiBarra();
 };
 
 // Ctrl+C com processos selecionados (e nada de texto selecionado) copia as linhas
