@@ -19890,7 +19890,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   async function soGravar() {
     const it = ativos().filter(x => x.id !== 'pg'), meu = fu, b = $('fu-so'), msg = $('fu-msg'); if (!it.length) return;
     b.disabled = true; msg.textContent = '⏳ Gravando e conferindo na planilha…';
-    try { const f = await gravarFollow(it); if (fu === meu) { pintarGravar(); soltarConfirma(); $('fu-msg').textContent = f.length ? '⚠️ A planilha ainda não mostrou a gravação. Confira em alguns segundos.' : '✅ Gravado na planilha. O e-mail não foi enviado.'; } atualizarTela(); }
+    try { const f = await gravarFollow(it); if (!f.length && meu.aoConcluir) meu.aoConcluir(); if (fu === meu) { pintarGravar(); soltarConfirma(); $('fu-msg').textContent = f.length ? '⚠️ A planilha ainda não mostrou a gravação. Confira em alguns segundos.' : '✅ Gravado na planilha. O e-mail não foi enviado.'; } atualizarTela(); }
     catch (e) { if (fu === meu) msg.textContent = '❌ Não consegui gravar: ' + e.message; }
     b.disabled = false;
   }
@@ -19911,7 +19911,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       fu.st = todosStatus().find(s => chaveSt(s) === chaveSt(op.st)) || op.st;
       if (!op.novas && chaveSt(op.st) in FRASE_DO) somar(FRASE_DO[chaveSt(op.st)]);
     }
-    if (op.novas) fu.linhas.push(...op.novas);
+    if (op.novas) { if (op.novas.some(l => l.k > 3 && l.k < 7)) fu.linhas = fu.linhas.filter(l => !/^previsao de entrega/.test(sa(l.txt))); fu.linhas.push(...op.novas); }
+    fu.aoConcluir = op.aoConcluir || null; fu.baixando = op.fotos || null;
     const podeSt = regs.some(editavel), hoje = [...new Set(regs.map(x => x.status || 'sem status'))];
     const difere = new Set(regs.map(x => ['DATA COLETA', 'HORA\nCOLETA', 'DATA ENTREGA', 'JANELA DE DESCARGA'].map(c => v2Val(x, c) || '').join('|'))).size > 1;
     const m = v2GarantirModal('modal-gm-fu', 1080); m.style.zIndex = '10016';
@@ -19952,6 +19953,10 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     $('fu-file').onchange = e => { fu.anexos.push(...e.target.files); e.target.value = ''; anexos(); };
     $('fu-cop').onclick = copiar; $('fu-env').onclick = enviar;
     m.style.display = 'flex'; desenhar(); if (fu.anexos.length) anexos();
+    if (op.fotos) { // fotos do motorista chegam enquanto a pessoa confere
+      const meu = fu; $('fu-msg').textContent = '⏳ Baixando as fotos do motorista…';
+      op.fotos.then(l => { meu.baixando = null; if (fu !== meu) return; fu.anexos.push(...l); anexos(); $('fu-msg').textContent = ''; }, () => { meu.baixando = null; if (fu === meu) $('fu-msg').textContent = '⚠️ Não consegui baixar as fotos do motorista. Elas continuam guardadas no aviso.'; });
+    }
     if (analise) usarConversa(analise); else procurar();
   };
   async function procurar() {
@@ -19999,7 +20004,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const mais = outras.length && fu.regs.length ? doMesmoEmail([{ assunto: ult.assunto, proprio: '' }], fu.refs.join(' '), fu.regs) : [];
       if (mais.length) {
         $('fu-junto').innerHTML = `<button class="btn btn-ghost btn-sm">＋ Incluir ${H(mais.map(x => x.referencia).join(', '))}</button>`;
-        $('fu-junto').firstChild.onclick = () => gmFollow([...fu.regs, ...mais], null, null, { st: fu.st, novas: fu.linhas.filter(l => l.nova), anexos: fu.anexos, obs: fu.obs, fim: fu.fim, para: fu.mexeuDest ? $('fu-para').value : '', cc: fu.mexeuDest ? $('fu-cc').value : '' });
+        $('fu-junto').firstChild.onclick = () => gmFollow([...fu.regs, ...mais], null, null, { st: fu.st, novas: fu.linhas.filter(l => l.nova), anexos: fu.anexos, fotos: fu.baixando, aoConcluir: fu.aoConcluir, obs: fu.obs, fim: fu.fim, para: fu.mexeuDest ? $('fu-para').value : '', cc: fu.mexeuDest ? $('fu-cc').value : '' });
       }
       fu.semConversa = semConversa.length;
       box.querySelector('button').onclick = () => { fu.resp = null; $('fu-ass').value = assuntoNovo(); box.innerHTML = '<span>Vai como <b>e-mail novo</b>, sem o histórico.</span>'; previa(); };
@@ -20063,6 +20068,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const b = $('fu-env'), msg = $('fu-msg'), { para, cc } = destinos(), ass = $('fu-ass').value.trim(), meu = fu;
     const solto = ['fu-para', 'fu-cc'].map(id => $(id + '-cx').querySelector('input[type=text]').value.trim()).find(Boolean);
     if (solto) { msg.textContent = `⚠️ “${solto}” não é um e-mail completo. Escolha um nome da lista ou apague.`; return; }
+    if (fu.baixando) { msg.textContent = '⏳ Espere as fotos do motorista terminarem de baixar.'; return; }
     if (!para.length) { msg.textContent = '⚠️ Coloque ao menos um destinatário em Para.'; return; }
     if (!ass) { msg.textContent = '⚠️ Coloque o assunto.'; return; }
     if (!fu.linhas.some(l => l.data && l.txt)) { msg.textContent = '⚠️ Inclua ao menos uma atualização.'; return; }
@@ -20092,6 +20098,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
       const meta = meu.resp ? { threadId: meu.resp.th } : {};
       if (raw.length < 3e6) await api('messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ raw: btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }, meta)) }, true);
       else { const l = 'arup' + Date.now(); await api('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + l }, body: `--${l}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${l}\r\nContent-Type: message/rfc822\r\n\r\n${raw}\r\n--${l}--` }, true); }
+      if (meu.aoConcluir) meu.aoConcluir();
       toastMsg(it.length ? '✅ Planilha atualizada e follow-up enviado.' : '✅ Follow-up enviado.'); if (fu === meu) $('modal-gm-fu').style.display = 'none'; b.disabled = false;
     } catch (e) { b.disabled = false; if (fu === meu) { pintarGravar(); soltarConfirma(); msg.textContent = (it.length && it.every(x => meu.feito.has(x.id)) ? 'A planilha foi gravada. ' : '') + '❌ Não consegui confirmar o envio do e-mail: ' + e.message; } }
   }
@@ -20559,6 +20566,189 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
   new MutationObserver(ms => ms.forEach(m => { if (m.type === 'characterData') limpar(m.target); else m.addedNodes.forEach(limpar); }))
     .observe(document.body, { childList: true, subtree: true, characterData: true });
   limpar(document.body);
+})();
+</script>
+<style>
+#mt-pilha{position:fixed;top:78px;right:18px;z-index:10004;width:min(380px,calc(100vw - 24px));display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 100px);overflow:hidden auto;padding:4px;pointer-events:none;}
+#mt-pilha>*{pointer-events:auto;}
+.mt-av{background:#10141c;color:var(--text);border:1px solid var(--border2);border-radius:20px;box-shadow:0 18px 50px rgba(0,0,0,.32);padding:14px;animation:mtEntra .35s ease-out;}
+@keyframes mtEntra{from{transform:translateX(30px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.mt-av{animation:none;}}
+.mt-top{display:flex;gap:12px;align-items:flex-start;}.mt-top>div{flex:1;min-width:0;}
+.mt-ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:20px;background:var(--s3);flex:none;}
+.mt-av h4{margin:0;font-size:14.5px;}.mt-av p{margin:2px 0 0;font-size:12.5px;color:var(--text2);overflow-wrap:anywhere;}
+.mt-x{border:0;background:transparent;color:var(--text3);font-size:15px;cursor:pointer;padding:6px;min-width:32px;min-height:32px;}
+.mt-ev{list-style:none;margin:10px 0 0;padding:0;font-size:12.5px;}.mt-ev li{padding:5px 0;border-top:1px solid var(--border);overflow-wrap:anywhere;}
+.mt-fotos{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}.mt-fotos a{display:block;width:58px;height:58px;border-radius:12px;overflow:hidden;background:var(--s3);}.mt-fotos img{width:100%;height:100%;object-fit:cover;display:block;}
+.mt-bts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}.mt-bts .btn{width:auto;flex:1 1 auto;white-space:nowrap;justify-content:center;text-align:center;} html[data-theme="light"] .mt-av{background:#fff;}
+.mt-pil{border:1px solid var(--border2);background:var(--s1);color:var(--text);border-radius:999px;height:34px;padding:0 12px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}
+.mt-pil b{background:#e5484d;color:#fff;border-radius:999px;min-width:19px;height:19px;display:inline-grid;place-items:center;font-size:11px;padding:0 5px;}
+.mt-lk{border:1px solid var(--border);border-radius:16px;padding:14px;margin-bottom:10px;background:var(--s2);font-size:13px;}.mt-lk h4{margin:0 0 4px;font-size:14px;}
+.mt-cp{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap;}.mt-cp input{flex:1;min-width:180px;height:38px;}.mt-cp .btn{width:auto;}
+.mt-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0;}.mt-form label{font-size:12px;font-weight:700;color:var(--text2);}.mt-form input,.mt-form select{width:100%;height:38px;margin-top:4px;}
+@media (max-width:760px){#mt-pilha{top:auto;bottom:12px;left:8px;right:8px;width:auto;max-height:72vh;} .mt-pil{padding:0 9px;} .mt-pil span{display:none;}}
+@media (max-width:480px){html header .hdr-titulo{display:none!important;}}
+</style>
+<script>
+// ══════════════════════════════════════════════════════════════════
+// MOTORISTA (18/12/2026) — link temporário para o motorista terceiro
+// Ele avisa as etapas e manda fotos por motorista.html; aqui o aviso chega
+// em pop-up e abre o follow-up pronto. Nada vai para a planilha nem para o
+// cliente sem o clique da pessoa. Banco: supabase/motorista.sql.
+// ══════════════════════════════════════════════════════════════════
+(function () {
+  const $ = id => document.getElementById(id), H = s => escH(s == null ? '' : String(s)), N = s => relNormStatus(s);
+  // st = status que combina · k/txt = frase do follow-up
+  const ET = {
+    terminal: { i: '🅿️', n: 'Chegou no terminal', st: 'AGUARDANDO CARREGAMENTO', k: 7, txt: 'Aguardando carregamento.' },
+    carregado: { i: '📦', n: 'Carregamento concluído', k: 2, txt: 'Coleta realizada.' },
+    transito: { i: '🚚', n: 'Em trânsito', st: 'EM TRANSITO', k: 8, txt: 'Veículo em trânsito.' },
+    cliente: { i: '🏢', n: 'Chegou no cliente', st: 'CHEGADA NO CLIENTE', k: 4, txt: 'Chegada do veículo no cliente.' },
+    descarga: { i: '🏗️', n: 'Descarregando', st: 'PROCESSO DE DESCARGA', k: 5, txt: 'Veículo em processo de descarga.' },
+    finalizado: { i: '✅', n: 'Descarga finalizada', st: 'FINALIZADO', k: 6, txt: 'Entrega realizada, conforme protocolo em anexo.' },
+    problema: { i: '⚠️', n: 'Avisou um problema' }, fotos: { i: '📷', n: 'Mandou fotos' },
+  };
+  const quando = t => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map(x => [x.type, x.value])); return { data: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}`, br: `${p.day}/${p.month} ${p.hour}:${p.minute}` }; };
+  async function api(cam, o) { // sempre com o login da pessoa: a chave pública não enxerga estas tabelas
+    if (!AR_AUTH.token) throw new Error('entre no sistema de novo');
+    o = o || {}; const r = await fetch(SB_URL + cam, Object.assign({ cache: 'no-store' }, o, { headers: Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + AR_AUTH.token }, o.headers || {}) }));
+    if (!r.ok) { const e = new Error(r.status === 401 ? 'sua sessão venceu, atualize a página' : 'o banco respondeu ' + r.status); e.s = r.status; throw e; } return r;
+  }
+  const J = { 'Content-Type': 'application/json' }, urls = new Map();
+  const foto = p => { if (!urls.has(p)) urls.set(p, api('/storage/v1/object/authenticated/motorista-fotos/' + p).then(r => r.blob()).catch(e => { urls.delete(p); throw e; })); return urls.get(p); };
+  const htmlFotos = l => l.length ? `<div class="mt-fotos">${l.map((p, k) => `<a data-foto="${H(p)}" title="Abrir foto ${k + 1}"><img alt="Foto ${k + 1} do motorista"></a>`).join('')}</div>` : '';
+  const ligaFotos = cx => cx.querySelectorAll('[data-foto]').forEach(a => foto(a.dataset.foto).then(b => { const u = URL.createObjectURL(b); a.firstChild.src = u; a.href = u; a.target = '_blank'; }).catch(() => { a.title = 'Não consegui abrir a foto'; }));
+
+  // ── Avisos que ainda ninguém tratou ──────────────────────────────
+  let pend = [], links = {}, escondidos = new Set(), parado = false, primeira = true, indo = false;
+  const CH = 'agenterodo_mt_visto', chave = a => [a.link_id, a.cliente, a.refs.slice().sort().join()].join('|');
+  const grupos = () => { const g = new Map(); pend.forEach(a => { const k = chave(a); if (!g.has(k)) g.set(k, []); g.get(k).push(a); }); return [...g.entries()].map(([k, l]) => ({ k, l, u: l[l.length - 1], lk: links[l[0].link_id] || {} })).sort((a, b) => b.u.criado_em.localeCompare(a.u.criado_em)); };
+  async function checar() {
+    if (parado || indo || !AR_AUTH.token) return; indo = true;
+    try {
+      const l = await (await api('/rest/v1/motorista_avisos?tratado_em=is.null&order=ocorrido_em.asc,criado_em.asc&limit=100&select=*')).json();
+      const falta = [...new Set(l.map(a => a.link_id))].filter(i => !links[i]);
+      if (falta.length) (await (await api(`/rest/v1/motorista_links?id=in.(${falta.join(',')})&select=*`)).json()).forEach(x => { links[x.id] = x; });
+      const tinha = new Set(pend.map(a => a.id)), novos = l.filter(a => !tinha.has(a.id)), visto = localStorage.getItem(CH) || '';
+      const mudou = novos.length || l.length !== pend.length; pend = l;
+      const avisar = novos.filter(a => a.criado_em > visto); // os já mostrados neste aparelho não apitam de novo
+      if (l.length) localStorage.setItem(CH, [visto, ...l.map(a => a.criado_em)].sort().pop());
+      novos.forEach(a => escondidos.delete(chave(a))); if (mudou || primeira) pintar(); if (avisar.length) apitar(avisar); primeira = false;
+    } catch (e) { if (e.s === 404) parado = true; /* banco ainda sem as tabelas */ } indo = false;
+  }
+  async function apitar(l) {
+    try { const c = new (window.AudioContext || window.webkitAudioContext)(); [660, 880].forEach((f, k) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.12, c.currentTime + k * .18); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + k * .18 + .25); o.connect(g).connect(c.destination); o.start(c.currentTime + k * .18); o.stop(c.currentTime + k * .18 + .26); }); } catch (e) { /* sem som */ }
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    for (const a of l.slice(-4)) {
+      const t = `${ET[a.etapa].i} ${ET[a.etapa].n}`, o = { body: [(links[a.link_id] || {}).motorista, a.refs.join(', '), quando(a.ocorrido_em).br, a.obs].filter(Boolean).join(' · '), icon: 'astrovia-logo.png', tag: 'mt-' + a.id, requireInteraction: true };
+      try { const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (r) await r.showNotification(t, o); else { const n = new Notification(t, o); n.onclick = () => { window.focus(); mostrar(); n.close(); }; } } catch (e) { /* o cartão na tela continua */ }
+    }
+  }
+  function mostrar() { escondidos.clear(); pintar(); }
+  function pintar() {
+    let cx = $('mt-pilha'); if (!cx) { cx = document.createElement('div'); cx.id = 'mt-pilha'; cx.setAttribute('role', 'status'); document.body.appendChild(cx); }
+    const gs = grupos(), vis = gs.filter(g => !escondidos.has(g.k));
+    cx.innerHTML = vis.slice(0, 3).map((g, k) => { const e = ET[g.u.etapa], fs = g.l.flatMap(a => a.fotos); return `<div class="mt-av"><div class="mt-top"><span class="mt-ic">${e.i}</span><div><h4>${e.n}</h4><p><b>${H(g.u.refs.join(', '))}</b>${g.u.cliente ? ' · ' + H(g.u.cliente) : ''}</p><p>${H([g.lk.motorista, g.lk.placa, quando(g.u.ocorrido_em).br].filter(Boolean).join(' · '))}</p></div><button class="mt-x" data-x="${k}" aria-label="Esconder por enquanto" title="Esconder por enquanto">✕</button></div>
+      ${g.l.length > 1 || g.u.obs ? `<ul class="mt-ev">${g.l.map(a => `<li>${quando(a.ocorrido_em).br} · ${ET[a.etapa].n}${a.obs ? `: “${H(a.obs)}”` : ''}</li>`).join('')}</ul>` : ''}${htmlFotos(fs.slice(0, 8))}
+      <div class="mt-bts"><button class="btn btn-primary btn-sm" data-v="${k}">📣 Conferir e avisar cliente</button><button class="btn btn-ghost btn-sm" data-ok="${k}" title="Tirar da lista sem mudar nada">Já vi</button></div></div>`; }).join('') + (vis.length > 3 ? `<button class="mt-pil" style="align-self:flex-end;" data-mais>＋ ${vis.length - 3} aviso(s)</button>` : '');
+    cx.querySelectorAll('[data-x]').forEach(b => { b.onclick = () => { escondidos.add(vis[+b.dataset.x].k); pintar(); }; });
+    cx.querySelectorAll('[data-v]').forEach(b => { const g = vis[+b.dataset.v]; b.onclick = () => follow(g, b); });
+    cx.querySelectorAll('[data-ok]').forEach(b => { const g = vis[+b.dataset.ok]; b.onclick = () => tratar(g.l); });
+    const mais = cx.querySelector('[data-mais]'); if (mais) mais.onclick = () => abrirTodos(); ligaFotos(cx);
+    const p = $('mt-pil'); if (p) { p.innerHTML = `🚚 <span>Motoristas</span>${gs.length ? `<b>${gs.length}</b>` : ''}`; p.setAttribute('aria-label', `Avisos dos motoristas: ${gs.length}`); }
+    vis.slice(0, 3).forEach(g => { registros(g.u).catch(() => {}); }); // já deixa carregado para abrir na hora
+  }
+  async function tratar(l) {
+    const ids = l.map(a => a.id);
+    try { await api(`/rest/v1/motorista_avisos?id=in.(${ids.join(',')})`, { method: 'PATCH', headers: Object.assign({ Prefer: 'return=minimal' }, J), body: JSON.stringify({ tratado_em: new Date().toISOString(), tratado_por: (AR_AUTH.user && AR_AUTH.user.email) || '' }) }); pend = pend.filter(a => !ids.includes(a.id)); pintar(); }
+    catch (e) { toastMsg('⚠️ Não consegui tirar o aviso da lista: ' + e.message); }
+  }
+  // processo de hoje na planilha: vale a referência + cliente (a linha pode ter mudado de número)
+  const guarda = new Map();
+  function registros(a) {
+    const k = chave(a), tem = guarda.get(k); if (tem && Date.now() - tem.t < 60000) return tem.p;
+    const p = (async () => {
+      const q = a.refs.map(r => '"' + String(r).replace(/["\\]/g, '') + '"').join(',');
+      const l = await (await api(`/rest/v1/relatorios_dados?select=*&origem_planilha=eq.atual&referencia=in.(${encodeURIComponent(q)})`)).json();
+      return l.filter(x => N(x.cliente) === N(a.cliente)).map(relMapRegistroSupabase).map(x => (relRegistros || []).find(y => y._linha === x._linha && y.referencia === x.referencia && N(y.cliente) === N(x.cliente)) || x);
+    })(); p.catch(() => guarda.delete(k)); guarda.set(k, { t: Date.now(), p }); return p;
+  }
+  async function follow(g, b) {
+    b.disabled = true;
+    try {
+      const regs = await registros(g.u), ev = g.l.filter(a => ET[a.etapa].txt), ult = ev.filter(a => ET[a.etapa].st).pop();
+      if (!regs.length) { toastMsg('⚠️ Não achei esse processo na planilha. Confira a referência.'); return; }
+      const novas = ev.filter((a, i) => !ev.slice(i + 1).some(x => x.etapa === a.etapa)).map(a => { const q = quando(a.ocorrido_em); return { data: q.data, hora: q.hora, txt: ET[a.etapa].txt, nova: true, k: ET[a.etapa].k }; });
+      const fim = ev.some(a => a.etapa === 'finalizado'), st = ult && (ult.etapa === 'finalizado' && regs.every(x => relDeterminarTipoCarga(x) === 'container') ? 'FINALIZADO FALTA DEV VAZIO' : ET[ult.etapa].st);
+      let n = 0; const fs = g.l.flatMap(a => a.fotos.map(p => [a, p]));
+      const fotos = fs.length ? Promise.all(fs.map(async ([a, p]) => { const bl = await foto(p); return new File([bl], `${a.refs[0].replace(/[^\w-]+/g, '-')} ${ET[a.etapa].n} ${++n}.jpg`, { type: bl.type || 'image/jpeg' }); })) : null;
+      gmFollow(regs, null, null, { st: st || '', novas, fim, fotos, aoConcluir: () => tratar(g.l) });
+    } catch (e) { toastMsg('⚠️ Não consegui abrir o aviso: ' + e.message); } finally { b.disabled = false; }
+  }
+
+  // ── Link: criar, copiar, cancelar e ver o que o motorista mandou ──
+  const endereco = l => location.origin + '/motorista.html#' + l.token, vivo = l => !l.cancelado_em && new Date(l.expira_em) > new Date();
+  const janela = (t, s) => { const m = v2GarantirModal('modal-mt', 860); m.style.zIndex = '10009'; m.firstElementChild.innerHTML = `<div class="v2-mh"><div><h3>🚚 ${t}</h3><p>${s}</p></div><button class="v2-x" aria-label="Fechar">✕</button></div><div id="mt-c"></div><div id="mt-l"><div class="muted">Buscando os links…</div></div>`; m.querySelector('.v2-x').onclick = () => { m.style.display = 'none'; }; m.style.display = 'flex'; };
+  window.mtLink = function (regs) {
+    regs = regs.filter(r => String(r.referencia || '').trim() && r._linha != null && (r.origemPlanilha || 'atual') === 'atual');
+    if (!regs.length) { toastMsg('⚠️ Marque processos com referência.'); return; } if (regs.length > 60) { toastMsg('⚠️ Marque até 60 processos.'); return; }
+    const r0 = regs[0], v = c => String(v2Val(r0, c) || '').trim();
+    janela('Link do motorista', 'Ele abre no celular, sem senha, e só vê a referência, a coleta e a entrega destes processos.');
+    $('mt-c').innerHTML = `<div class="gm-conv"><span><b>${regs.length} processo(s):</b> ${H(regs.map(r => r.referencia).join(', '))}</span></div>
+      <div class="mt-form"><label>Motorista<input type="text" id="mt-n" maxlength="120" value="${H(v('MOTORISTA'))}"></label><label>WhatsApp dele<input type="tel" id="mt-w" maxlength="40" value="${H(v('CONTATO'))}" placeholder="41 99999-9999"></label><label>Placa<input type="text" id="mt-p" maxlength="40" value="${H(v('PLACA 1'))}"></label><label>Vale por<select id="mt-d">${[1, 2, 3, 5, 7, 15].map(d => `<option value="${d}"${d === 3 ? ' selected' : ''}>${d} dia${d > 1 ? 's' : ''}</option>`).join('')}</select></label></div>
+      <div class="v2-foot" style="margin-bottom:14px;"><button class="btn btn-primary" id="mt-criar" style="width:auto;">🔗 Criar link</button></div>`;
+    $('mt-criar').onclick = async () => {
+      const b = $('mt-criar'); b.disabled = true;
+      try {
+        const dt = r => relFormatarDataBR(v2Val(r, 'DATA COLETA') || ''), corpo = { motorista: $('mt-n').value.trim() || null, contato: $('mt-w').value.trim() || null, placa: $('mt-p').value.trim() || null, expira_em: new Date(Date.now() + $('mt-d').value * 864e5).toISOString(), processos: regs.map(r => ({ ref: String(r.referencia).trim(), cliente: r.cliente || '', coleta: r.localColeta || '', entrega: r.localEntrega || '', data: dt(r) })) };
+        const l = (await (await api('/rest/v1/motorista_links', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, J), body: JSON.stringify(corpo) })).json())[0]; parado = false;
+        try { await navigator.clipboard.writeText(endereco(l)); toastMsg('🔗 Link criado e copiado.'); } catch (e) { toastMsg('🔗 Link criado.'); } listar(regs.map(r => r.referencia)); ligarAvisos();
+      } catch (e) { toastMsg('❌ Não consegui criar o link: ' + (e.s === 404 ? 'falta preparar o banco' : e.message)); } b.disabled = false;
+    };
+    listar(regs.map(r => r.referencia));
+  };
+  async function listar(refs) {
+    const cx = $('mt-l'); if (!cx) return;
+    try {
+      const alvo = refs && new Set(refs.map(r => String(r).trim())), l = (await (await api('/rest/v1/motorista_links?select=*&order=criado_em.desc&limit=200')).json()).filter(x => alvo ? x.processos.some(p => alvo.has(p.ref)) : vivo(x)).slice(0, 30);
+      const av = l.length ? await (await api(`/rest/v1/motorista_avisos?link_id=in.(${l.map(x => x.id).join(',')})&select=*&order=ocorrido_em.asc`)).json() : [];
+      cx.innerHTML = l.map((x, k) => { const a = av.filter(y => y.link_id === x.id), ok = vivo(x); return `<div class="mt-lk"><h4>${H(x.motorista || 'Motorista')}${x.placa ? ' · ' + H(x.placa) : ''} <span class="v2-tag ${ok ? 'ok' : 'hist'}">${ok ? 'vale até ' + quando(x.expira_em).br : x.cancelado_em ? 'cancelado' : 'venceu'}</span></h4><div class="muted">${H(x.processos.map(p => p.ref).join(', '))}</div>
+        ${ok ? `<div class="mt-cp"><input type="text" readonly aria-label="Link do motorista" value="${H(endereco(x))}"><button class="btn btn-ghost btn-sm" data-cp="${k}">⧉ Copiar</button><button class="btn btn-primary btn-sm" data-wa="${k}">💬 WhatsApp</button><button class="btn btn-ghost btn-sm" data-cc="${k}">Cancelar link</button></div>` : ''}
+        ${a.length ? `<ul class="mt-ev">${a.map(y => `<li>${ET[y.etapa].i} <b>${quando(y.ocorrido_em).br}</b> · ${ET[y.etapa].n} · ${H(y.refs.join(', '))}${y.obs ? `: “${H(y.obs)}”` : ''}${y.tratado_em ? '' : ' <span class="v2-tag dif">novo</span>'}${htmlFotos(y.fotos)}</li>`).join('')}</ul>` : '<div class="muted" style="margin-top:6px;">Nenhum aviso ainda.</div>'}</div>`; }).join('') || '<div class="muted">Nenhum link ainda.</div>';
+      ligaFotos(cx);
+      cx.querySelectorAll('[data-cp]').forEach(b => { b.onclick = async () => { toastMsg(await v2CopiarTexto(endereco(l[+b.dataset.cp])) ? '⧉ Link copiado.' : '⚠️ Copie o link à mão.'); }; });
+      cx.querySelectorAll('[data-wa]').forEach(b => { b.onclick = () => { const x = l[+b.dataset.wa]; let f = String(x.contato || '').split(/[\/;,]/)[0].replace(/\D/g, '').replace(/^0+/, ''); if (f.length === 10 || f.length === 11) f = '55' + f; if (f.length < 12) f = ''; window.open(`https://wa.me/${f}?text=${encodeURIComponent(`Olá${x.motorista ? ', ' + x.motorista.split(' ')[0] : ''}! Por este link você avisa cada etapa da viagem (${x.processos.map(p => p.ref).join(', ')}) e manda as fotos:\n${endereco(x)}`)}`, '_blank', 'noopener'); }; });
+      cx.querySelectorAll('[data-cc]').forEach(b => { b.onclick = async () => { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Confirmar cancelamento'; return; } try { await api('/rest/v1/motorista_links?id=eq.' + l[+b.dataset.cc].id, { method: 'PATCH', headers: Object.assign({ Prefer: 'return=minimal' }, J), body: JSON.stringify({ cancelado_em: new Date().toISOString() }) }); toastMsg('Link cancelado.'); listar(refs); } catch (e) { toastMsg('❌ Não cancelou: ' + e.message); } }; });
+    } catch (e) { cx.innerHTML = `<div class="gm-aviso">${e.s === 404 ? 'Falta preparar o banco para usar os links.' : 'Não consegui buscar os links: ' + H(e.message)}</div>`; }
+  }
+  async function ligarAvisos() {
+    if (!('Notification' in window)) { toastMsg('📱 No iPhone: Compartilhar → Adicionar à Tela de Início e abra por lá para receber pop-up.'); return; }
+    if (Notification.permission === 'default') await Notification.requestPermission(); botaoAviso();
+  }
+  function botaoAviso() {
+    const c = $('mt-avs'); if (!c) return; const p = 'Notification' in window ? Notification.permission : 'sem';
+    c.innerHTML = p === 'granted' ? '<span>🔔 Pop-up ligado neste aparelho.</span>' : p === 'denied' ? '<span>🔕 O navegador está bloqueando o pop-up. Clique no cadeado ao lado do endereço e permita as notificações.</span>' : '<span>🔔 Receba os avisos em pop-up, mesmo em outra aba ou programa.</span><button class="btn btn-primary btn-sm" style="width:auto;">Ligar neste aparelho</button>';
+    const b = c.querySelector('button'); if (b) b.onclick = ligarAvisos;
+  }
+  function abrirTodos() { escondidos.clear(); pintar(); janela('Motoristas', 'Links que estão valendo e o que cada motorista já avisou.'); $('mt-c').innerHTML = '<div id="mt-avs" class="gm-conv"></div>'; botaoAviso(); listar(null); }
+  window.mtTodos = abrirTodos;
+
+  const _dock = v2RenderDock;
+  v2RenderDock = function () {
+    _dock.apply(this, arguments); const p = $('v2-dock-pasta'); if (!p || $('v2-dock-mot')) return;
+    const b = document.createElement('button'); b.id = 'v2-dock-mot'; b.className = 'd-btn'; b.title = 'Criar um link temporário para o motorista avisar as etapas e mandar fotos'; b.innerHTML = '🚚 <span class="d-lbl">Link do motorista</span>'; b.onclick = () => mtLink(v2Selecionados()); p.parentNode.insertBefore(b, p);
+  };
+  const _det = window.relAbrirDetalheProcesso;
+  window.relAbrirDetalheProcesso = function (i) { _det.apply(this, arguments); const f = document.querySelector('#fc-topo .gm-ficha'), r = relRegistros[i]; if (!f || !r) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost btn-sm'; b.textContent = '🚚 Motorista e fotos'; b.onclick = () => mtLink([r]); f.appendChild(b); };
+  const bd = document.querySelector('header .badges'); if (bd) { const p = document.createElement('button'); p.id = 'mt-pil'; p.type = 'button'; p.className = 'mt-pil'; p.onclick = abrirTodos; bd.insertBefore(p, bd.firstChild); pintar(); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.mt === 'abrir') mostrar(); }); }
+  let canal = null;
+  function aoVivo() { // chega na hora; a consulta a cada 20 s cobre se a conexão cair
+    if (canal || parado || !AR_AUTH.token) return; const c = arCliente(); if (!c) return;
+    try { canal = c.channel('motorista_avisos').on('postgres_changes', { event: '*', schema: 'public', table: 'motorista_avisos' }, () => setTimeout(checar, 300)).subscribe(); } catch (e) { canal = null; }
+  }
+  const volta = () => checar().then(aoVivo); window.mtChecar = checar;
+  setTimeout(volta, 2500); setInterval(volta, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checar(); });
 })();
 </script>
 <canvas id="av-gal" aria-hidden="true"></canvas>
