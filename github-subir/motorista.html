@@ -35,6 +35,7 @@ textarea{width:100%;border:2px solid #dfe9f1;border-radius:16px;padding:12px;fon
 .msg{font-weight:600;margin:10px 0;min-height:22px}.msg.e{color:#b42318}.msg.o{color:#067647}
 .par{display:grid;gap:10px}.vz{text-align:center;padding:34px 18px}.vz h2{font-size:21px}
 :focus-visible{outline:3px solid #22d3ee;outline-offset:2px}
+.gps p{color:#4b5b6e;font-size:15.5px;margin-bottom:12px}.gps ul{margin:0 0 14px 20px;color:#33445a;font-size:15.5px}.gps li{margin-bottom:5px}.gps .on{display:flex;gap:10px;align-items:center;font-weight:700;color:#067647;margin-bottom:6px}.gps .on::before{content:'';width:12px;height:12px;border-radius:50%;background:#12b76a;box-shadow:0 0 0 5px rgba(18,183,106,.18);flex:none}
 footer{text-align:center;color:#5b6b7d;font-size:13.5px;padding:8px 20px}
 </style>
 </head>
@@ -59,11 +60,57 @@ footer{text-align:center;color:#5b6b7d;font-size:13.5px;padding:8px 20px}
   }
   const vazio = (t, p, b) => { $('sub').textContent = ''; $('m').innerHTML = `<div class="cx vz"><h2>${t}</h2><p>${p}</p>${b ? '<br><button class="bt" id="de-novo">Tentar de novo</button>' : ''}</div>`; if (b) $('de-novo').onclick = abrir; };
   const encerrado = () => vazio('Este link não vale mais', 'Ele venceu ou foi cancelado. Peça um link novo para quem programou a sua viagem.');
+  // ── Localização: só com o aceite dele, só neste aparelho e só com a página aberta ──
+  const GCH = 'gps_' + TK.slice(0, 16), CADA = 120000, G = { lig: false, fim: false, fila: [], env: null, ped: 0, indo: false, pega: false, msg: '', erro: false };
+  const salvo = v => { try { if (v === undefined) return localStorage.getItem(GCH) === '1'; v ? localStorage.setItem(GCH, '1') : localStorage.removeItem(GCH); } catch (e) { return false; } };
+  const onde = () => new Promise((ok, e) => navigator.geolocation.getCurrentPosition(ok, e, { enableHighAccuracy: true, timeout: 25000, maximumAge: 20000 }));
+  const ponto = (p, et) => ({ em: new Date().toISOString(), lat: p.coords.latitude, lng: p.coords.longitude, prec: p.coords.accuracy, etapa: et || null });
+  const porque = e => e && e.code === 1 ? 'O celular não deixou. Nas configurações do navegador, permita a Localização para esta página e toque de novo.' : 'Não achei a sua posição. Confira se o GPS do celular está ligado.';
+  let luz = null;
+  async function tela() { if (!G.lig || document.hidden || luz || !navigator.wakeLock) return; try { luz = await navigator.wakeLock.request('screen'); luz.addEventListener('release', () => { luz = null; }); } catch (e) { luz = null; } }
+  function parou(fim) { G.lig = false; G.fila = []; if (fim) G.fim = true; salvo(false); if (luz) luz.release().catch(() => {}); G.msg = ''; G.erro = false; pintarGps(); }
+  async function mandar() {
+    if (G.indo || !G.fila.length || !G.lig) return; G.indo = true; const l = G.fila.slice(0, 100);
+    try {
+      const d = await rpc('motorista_local', { p_token: TK, p_pontos: l });
+      if (d.ok) { G.fila.splice(0, l.length); G.erro = !d.n; G.msg = d.n ? '' : 'Confira se a data e a hora do celular estão certas.'; if (d.n) G.env = new Date(); }
+      else if (d.motivo === 'limite') { G.fila = []; }
+      else { G.indo = false; parou(d.motivo === 'fim'); if (d.motivo === 'link') encerrado(); return; }
+    } catch (e) { G.erro = true; G.msg = 'Sem sinal. Vou mandar quando a internet voltar.'; } // fica na fila
+    G.indo = false; pintarGps(); if (!G.erro && G.fila.length) mandar();
+  }
+  async function pegar(et) {
+    if (!G.lig || G.fim || (G.pega && !et)) return; G.pega = true; G.ped = Date.now();
+    try { const p = await onde(); if (G.lig) { G.fila.push(ponto(p, et)); if (G.fila.length > 500) G.fila.shift(); G.pega = false; await mandar(); } }
+    catch (e) { G.erro = true; G.msg = porque(e); pintarGps(); } G.pega = false;
+  }
+  async function ligar() {
+    const b = $('gps-b'); if (b) { b.disabled = true; b.textContent = 'Procurando você…'; }
+    try {
+      const p = await onde(); let d; try { d = await rpc('motorista_gps', { p_token: TK, p_acao: 'aceitar' }); } catch (e) { G.erro = true; G.msg = 'Sem sinal. Tente de novo.'; return pintarGps(); }
+      if (!d.ok) { parou(d.motivo === 'fim'); if (d.motivo === 'link') encerrado(); return; }
+      G.lig = true; G.msg = ''; G.erro = false; G.ped = Date.now(); salvo(true); G.fila.push(ponto(p)); pintarGps(); tela(); mandar();
+    } catch (e) { G.erro = true; G.msg = porque(e); pintarGps(); }
+  }
+  async function desligar() { parou(false); try { await rpc('motorista_gps', { p_token: TK, p_acao: 'parar' }); } catch (e) { G.erro = true; G.msg = 'Parei de enviar neste celular.'; pintarGps(); } }
+  async function verGps() {
+    try { const d = await rpc('motorista_gps', { p_token: TK, p_acao: 'ver' }); if (!d.ok) { if (d.motivo === 'fim') parou(true); return; } G.fim = false; if (!d.ligado) { if (G.lig) parou(false); } else if (salvo() && !G.lig) { G.lig = true; pintarGps(); tela(); pegar(); } } catch (e) { /* sem sinal: os avisos continuam */ }
+  }
+  function pintarGps() {
+    const c = $('gps'); if (!c) return; const m = G.msg ? `<div class="msg ${G.erro ? 'e' : ''}" role="status">${G.msg}</div>` : '';
+    if (G.fim) c.innerHTML = '<h2>Localização desligada</h2><p style="margin:0">A viagem terminou e as suas posições foram apagadas.</p>';
+    else if (!navigator.geolocation) c.style.display = 'none';
+    else if (G.lig) c.innerHTML = `<div class="on">Localização ligada</div><p>${G.env ? 'Última enviada às ' + G.env.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '. ' : ''}Deixe esta página aberta na tela. Se você trocar de aplicativo, o envio pausa e volta quando você abrir aqui.</p>${m}<button class="bt s" id="gps-p">Parar de compartilhar</button>`;
+    else c.innerHTML = `<h2>📍 Compartilhar a localização</h2><p>Assim a equipe que programou a sua viagem acompanha a entrega sem precisar ligar para você.</p><ul><li>Só essa equipe vê, e só nesta viagem.</li><li>As posições são apagadas quando a viagem termina.</li><li>Você escolhe, e pode parar quando quiser. Sem isso, os avisos acima funcionam igual.</li></ul>${m}<button class="bt" id="gps-b">Autorizar localização</button>`;
+    if ($('gps-b')) $('gps-b').onclick = ligar; if ($('gps-p')) $('gps-p').onclick = desligar;
+  }
+  setInterval(() => { if (!G.lig || document.hidden) return; tela(); if (Date.now() - G.ped >= CADA) pegar(); else if (G.fila.length) mandar(); }, 20000);
+
   async function abrir() {
     if (!TK) return vazio('Link incompleto', 'Abra de novo pelo link que você recebeu no WhatsApp.');
     try {
       const d = await rpc('motorista_abrir', { p_token: TK }); if (!d.ok) return encerrado();
-      if (!V) d.processos.forEach(p => marcados.add(p.ref)); V = d; pintar();
+      if (!V) d.processos.forEach(p => marcados.add(p.ref)); V = d; pintar(); verGps();
     } catch (e) { if (!V) vazio('Sem sinal', 'Não consegui abrir a viagem. Confira a internet.', true); }
   }
   // etapa feita = todos os processos marcados já têm esse aviso
@@ -74,7 +121,7 @@ footer{text-align:center;color:#5b6b7d;font-size:13.5px;padding:8px 20px}
     const ult = E.reduce((m, e, k) => feita(e[0]) ? k : m, -1);
     const bt = (e, k) => { const f = feita(e[0]), px = k === ult + 1; return `<button class="et${px ? ' prox' : ''}${f && k !== undefined ? ' feito' : ''}" data-e="${e[0]}" style="--c:${e[2]}"><i><svg viewBox="0 0 24 24">${e[3]}</svg></i><span>${e[1]}${f && k !== undefined ? `<small>✔ Enviado ${hora(f.em)}</small>` : px ? '<small>Próximo passo: toque aqui</small>' : ''}</span></button>`; };
     $('m').innerHTML = `<div class="cx"><h2>${n > 1 ? 'O aviso vale para quais processos?' : 'Sua carga'}</h2>${V.processos.map(p => `<label class="pr">${n > 1 ? `<input type="checkbox" value="${H(p.ref)}" ${marcados.has(p.ref) ? 'checked' : ''}>` : ''}<span><b>${H(p.ref)}</b><small>${H([p.coleta, p.entrega].filter(Boolean).join(' → '))}${p.data ? '<br>Coleta: ' + H(p.data) : ''}</small></span></label>`).join('')}</div>
-      <div class="cx"><h2>O que aconteceu agora?</h2>${E.map(bt).join('')}</div><div class="cx">${X.map(e => bt(e)).join('')}</div>`;
+      <div class="cx"><h2>O que aconteceu agora?</h2>${E.map(bt).join('')}</div><div class="cx">${X.map(e => bt(e)).join('')}</div><div class="cx gps" id="gps"></div>`; pintarGps();
     $('m').querySelectorAll('input').forEach(c => { c.onchange = () => { marcados[c.checked ? 'add' : 'delete'](c.value); pintar(); }; });
     $('m').querySelectorAll('[data-e]').forEach(b => { b.onclick = () => confirmar(b.dataset.e); });
   }
@@ -124,10 +171,11 @@ footer{text-align:center;color:#5b6b7d;font-size:13.5px;padding:8px 20px}
       if (!d.ok && d.motivo === 'link') { fechar(); return encerrado(); }
       if (!d.ok) throw new Error(d.motivo);
       V.avisos.push({ etapa: m.et, refs: m.refs, em: d.em, fotos: m.fotos.length }); diz('✔ Aviso enviado!', 'o'); if (navigator.vibrate) navigator.vibrate(80);
+      if (m.et === 'finalizado') verGps(); else pegar(m.et);
       setTimeout(() => { if (env === m) fechar(); pintar(); }, 1000);
     } catch (e) { m.indo = false; $('vai').disabled = $('volta').disabled = false; $('vai').textContent = 'Tentar de novo'; diz('Não foi. Confira o sinal e toque em Tentar de novo. A hora do aviso fica guardada.', 'e'); }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && V && !env) abrir(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; tela(); if (G.lig && Date.now() - G.ped > 30000) pegar(); if (V && !env) abrir(); });
   window.addEventListener('hashchange', () => location.reload());
   abrir();
 })();

@@ -20828,6 +20828,9 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
 .mt-pil b{background:#e5484d;color:#fff;border-radius:999px;min-width:19px;height:19px;display:inline-grid;place-items:center;font-size:11px;padding:0 5px;}
 .mt-lk{border:1px solid var(--border);border-radius:16px;padding:14px;margin-bottom:10px;background:var(--s2);font-size:13px;}.mt-lk h4{margin:0 0 4px;font-size:14px;}
 .mt-cp{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap;}.mt-cp input{flex:1;min-width:180px;height:38px;}.mt-cp .btn{width:auto;}
+.mt-gps{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0 4px;padding:10px 14px;border-radius:14px;border:1px solid var(--border);background:var(--s1);font-size:12.5px;line-height:1.5;color:var(--text2);} .mt-gps span{flex:1 1 220px;} .mt-gps b{color:var(--text);} .mt-gps .btn{width:auto;}
+#mt-mapa{height:min(56vh,520px);border-radius:18px;overflow:hidden;border:1px solid var(--border);margin-bottom:10px;background:var(--s2);z-index:0;isolation:isolate;}
+.mt-pino{display:flex;align-items:center;gap:6px;width:max-content!important;transform-origin:0 0;margin:-17px 0 0 -17px!important;} .mt-pino i{font-style:normal;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;background:#1d4ed8;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.35);} .mt-pino b{background:#fff;color:#0b1220;font:700 12px var(--font-sans);padding:3px 8px;border-radius:99px;box-shadow:0 2px 8px rgba(0,0,0,.25);} .mt-pino.velho i{background:#64748b;}
 .mt-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0;}.mt-form label{font-size:12px;font-weight:700;color:var(--text2);}.mt-form input,.mt-form select{width:100%;height:38px;margin-top:4px;}
 @media (max-width:760px){#mt-pilha{top:auto;bottom:12px;left:8px;right:8px;width:auto;max-height:72vh;} .mt-pil{padding:0 9px;} .mt-pil span{display:none;}}
 @media (max-width:480px){html header .hdr-titulo{display:none!important;}}
@@ -20931,6 +20934,53 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
 
   // ── Link: criar, copiar, cancelar e ver o que o motorista mandou ──
   const endereco = l => location.origin + '/motorista.html#' + l.token, vivo = l => !l.cancelado_em && new Date(l.expira_em) > new Date();
+  // ── Localização (só de quem autorizou; o banco apaga quando a viagem termina) ──
+  let RS = [], semGps = false;
+  const ha = t => { const n = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000)); return n < 1 ? 'agora há pouco' : n < 60 ? `há ${n} min` : n < 1440 ? `há ${Math.floor(n / 60)}h${String(n % 60).padStart(2, '0')}` : `há ${Math.floor(n / 1440)} dia(s)`; };
+  async function rastreio(ids) {
+    if (semGps || !AR_AUTH.token) return [];
+    try { const r = await (await api('/rest/v1/rpc/motorista_rastreio', { method: 'POST', headers: J, body: JSON.stringify({ p_links: ids || null }) })).json(); if (!ids) RS = r; return r; } catch (e) { if (e.s === 404) semGps = true; throw e; }
+  }
+  const velha = u => Date.now() - new Date(u.em) > 20 * 60000;
+  const fraseGps = x => x.acabou ? '📍 Viagem finalizada: localização desligada e apagada.' : x.ultima ? `📍 Última posição <b>${ha(x.ultima.em)}</b>${x.ultima.prec > 1000 ? ' (aproximada)' : ''}${x.parado_em ? ' · ele parou de compartilhar' : velha(x.ultima) ? ' · a página dele deve estar fechada' : ''}` : x.parado_em ? '📍 Ele parou de compartilhar a localização.' : x.aceito_em ? '📍 Autorizou, mas a posição ainda não chegou.' : '📍 Ele ainda não autorizou a localização.';
+  const htmlGps = x => x ? `<div class="mt-gps"><span>${fraseGps(x)}</span>${x.ultima ? `<button class="btn btn-primary btn-sm" data-mapa="${H(x.id)}">🗺️ Ver no mapa</button>` : ''}${x.acabou ? '' : `<button class="btn btn-ghost btn-sm" data-pede="${H(x.id)}">💬 Pedir localização</button>`}</div>` : '';
+  const ligaGps = cx => { cx.querySelectorAll('[data-mapa]').forEach(b => { b.onclick = () => mtMapa(b.dataset.mapa === '*' ? null : [b.dataset.mapa]); }); cx.querySelectorAll('[data-pede]').forEach(b => { const x = RS.find(y => y.id === b.dataset.pede); if (x) b.onclick = () => zap(x, `Olá${x.motorista ? ', ' + x.motorista.split(' ')[0] : ''}! Consegue me mandar a sua localização desta viagem (${x.refs.join(', ')})? É só tocar no link, autorizar e deixar a página aberta:`); }); };
+  function zap(x, txt) { let f = String(x.contato || '').split(/[\/;,]/)[0].replace(/\D/g, '').replace(/^0+/, ''); if (f.length === 10 || f.length === 11) f = '55' + f; if (f.length < 12) f = ''; window.open(`https://wa.me/${f}?text=${encodeURIComponent(txt + '\n' + endereco(x))}`, '_blank', 'noopener'); }
+  let leaf = null, mapa = null;
+  const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+  const carregaMapa = () => leaf || (leaf = new Promise((ok, e) => {
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = CDN + 'leaflet.min.css'; c.integrity = 'sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb'; c.crossOrigin = 'anonymous'; document.head.appendChild(c);
+    const s = document.createElement('script'); s.src = CDN + 'leaflet.min.js'; s.integrity = 'sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO'; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = () => { leaf = null; e(new Error('não consegui carregar o mapa')); }; document.head.appendChild(s);
+  }));
+  window.mtMapa = async function (ids) {
+    const m = v2GarantirModal('modal-mt-mapa', 1080); m.style.zIndex = '10012';
+    const fecha = () => { m.style.display = 'none'; if (mapa) { clearInterval(mapa.t); mapa.m.remove(); mapa = null; } }; fecha();
+    m.firstElementChild.innerHTML = '<div class="v2-mh"><div><h3>🗺️ Onde está o caminhão</h3><p>Posições que o motorista autorizou. Atualiza sozinho; não é ao vivo, veja a hora de cada uma.</p></div><button class="v2-x" aria-label="Fechar">✕</button></div><div id="mt-mapa"></div><div id="mt-mapa-l"></div>';
+    m.querySelector('.v2-x').onclick = fecha; m.style.display = 'flex';
+    try {
+      await carregaMapa(); if (m.style.display === 'none' || mapa) return;
+      const L = window.L, mp = L.map('mt-mapa').setView([-25.5, -49.2], 6), cam = L.layerGroup().addTo(mp), meu = mapa = { m: mp };
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, referrerPolicy: 'origin', attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(mp);
+      let ajustou = false;
+      const pinta = async () => {
+        let l; try { l = await rastreio(ids || RS.filter(x => x.ultima).map(x => x.id)); } catch (e) { if (mapa === meu) $('mt-mapa-l').innerHTML = `<div class="gm-aviso">Não consegui atualizar: ${H(e.message)}</div>`; return; }
+        if (mapa !== meu) return; cam.clearLayers(); const com = l.filter(x => x.ultima), lim = [];
+        com.forEach(x => {
+          const ps = (x.pontos || []).map(p => [p.lat, p.lng]), u = [x.ultima.lat, x.ultima.lng]; lim.push(u, ...ps);
+          if (ps.length > 1) L.polyline(ps, { color: '#2563eb', weight: 4, opacity: .75 }).addTo(cam);
+          (x.pontos || []).filter(p => p.etapa && ET[p.etapa]).forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#f97316', fillOpacity: 1 }).bindTooltip(`${ET[p.etapa].n} · ${quando(p.em).br}`).addTo(cam));
+          if (x.ultima.prec > 100) L.circle(u, { radius: x.ultima.prec, weight: 1, color: '#2563eb', fillOpacity: .08 }).addTo(cam);
+          L.marker(u, { icon: L.divIcon({ className: 'mt-pino' + (velha(x.ultima) ? ' velho' : ''), html: `<i>🚚</i><b>${H(x.placa || x.motorista || x.refs[0])}</b>`, iconSize: null }), zIndexOffset: 500 }).bindPopup(`<b>${H(x.motorista || 'Motorista')}</b><br>${H(x.refs.join(', '))}<br>${quando(x.ultima.em).br} (${ha(x.ultima.em)})`).addTo(cam);
+        });
+        if (!ajustou && lim.length) { mp.fitBounds(L.latLngBounds(lim).pad(.2), { maxZoom: 14 }); ajustou = true; }
+        $('mt-mapa-l').innerHTML = com.map(x => `<div class="mt-gps"><span><b>${H([x.motorista || 'Motorista', x.placa].filter(Boolean).join(' · '))}</b> · ${H(x.refs.join(', '))}<br>${fraseGps(x)}</span><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${x.ultima.lat},${x.ultima.lng}">Abrir no Google Maps</a><button class="btn btn-ghost btn-sm" data-pede="${H(x.id)}">💬 Pedir localização</button></div>`).join('') || '<div class="gm-aviso">Nenhuma posição agora. Se a viagem terminou, elas foram apagadas.</div>'; ligaGps($('mt-mapa-l'));
+      };
+      await pinta(); if (mapa === meu) { mp.invalidateSize(); meu.t = setInterval(() => { if (m.style.display === 'none') fecha(); else pinta(); }, 30000); }
+    } catch (e) { $('mt-mapa-l').innerHTML = `<div class="gm-aviso">${H(e.message)}</div>`; }
+  };
+  // de minuto em minuto: atualiza as posições e, no banco, apaga as de viagens que terminaram
+  setInterval(() => { rastreio().catch(() => {}); }, 60000);
+
   const janela = (t, s) => { const m = v2GarantirModal('modal-mt', 860); m.style.zIndex = '10009'; m.firstElementChild.innerHTML = `<div class="v2-mh"><div><h3>🚚 ${t}</h3><p>${s}</p></div><button class="v2-x" aria-label="Fechar">✕</button></div><div id="mt-c"></div><div id="mt-l"><div class="muted">Buscando os links…</div></div>`; m.querySelector('.v2-x').onclick = () => { m.style.display = 'none'; }; m.style.display = 'flex'; };
   window.mtLink = function (regs) {
     regs = regs.filter(r => String(r.referencia || '').trim() && r._linha != null && (r.origemPlanilha || 'atual') === 'atual');
@@ -20955,12 +21005,13 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     try {
       const alvo = refs && new Set(refs.map(r => String(r).trim())), l = (await (await api('/rest/v1/motorista_links?select=*&order=criado_em.desc&limit=200')).json()).filter(x => alvo ? x.processos.some(p => alvo.has(p.ref)) : vivo(x)).slice(0, 30);
       const av = l.length ? await (await api(`/rest/v1/motorista_avisos?link_id=in.(${l.map(x => x.id).join(',')})&select=*&order=ocorrido_em.asc`)).json() : [];
-      cx.innerHTML = l.map((x, k) => { const a = av.filter(y => y.link_id === x.id), ok = vivo(x); return `<div class="mt-lk"><h4>${H(x.motorista || 'Motorista')}${x.placa ? ' · ' + H(x.placa) : ''} <span class="v2-tag ${ok ? 'ok' : 'hist'}">${ok ? 'vale até ' + quando(x.expira_em).br : x.cancelado_em ? 'cancelado' : 'venceu'}</span></h4><div class="muted">${H(x.processos.map(p => p.ref).join(', '))}</div>
-        ${ok ? `<div class="mt-cp"><input type="text" readonly aria-label="Link do motorista" value="${H(endereco(x))}"><button class="btn btn-ghost btn-sm" data-cp="${k}">⧉ Copiar</button><button class="btn btn-primary btn-sm" data-wa="${k}">💬 WhatsApp</button><button class="btn btn-ghost btn-sm" data-cc="${k}">Cancelar link</button></div>` : ''}
+      await rastreio().catch(() => {}); const comPos = RS.filter(x => x.ultima);
+      cx.innerHTML = (!alvo && comPos.length > 1 ? `<div class="mt-gps" style="margin:0 0 12px;"><span><b>${comPos.length}</b> caminhões com posição.</span><button class="btn btn-primary btn-sm" data-mapa="*">🗺️ Todos no mapa</button></div>` : '') + l.map((x, k) => { const a = av.filter(y => y.link_id === x.id), ok = vivo(x); return `<div class="mt-lk"><h4>${H(x.motorista || 'Motorista')}${x.placa ? ' · ' + H(x.placa) : ''} <span class="v2-tag ${ok ? 'ok' : 'hist'}">${ok ? 'vale até ' + quando(x.expira_em).br : x.cancelado_em ? 'cancelado' : 'venceu'}</span></h4><div class="muted">${H(x.processos.map(p => p.ref).join(', '))}</div>
+        ${ok ? `<div class="mt-cp"><input type="text" readonly aria-label="Link do motorista" value="${H(endereco(x))}"><button class="btn btn-ghost btn-sm" data-cp="${k}">⧉ Copiar</button><button class="btn btn-primary btn-sm" data-wa="${k}">💬 WhatsApp</button><button class="btn btn-ghost btn-sm" data-cc="${k}">Cancelar link</button></div>${htmlGps(RS.find(y => y.id === x.id))}` : ''}
         ${a.length ? `<ul class="mt-ev">${a.map(y => `<li>${ET[y.etapa].i} <b>${quando(y.ocorrido_em).br}</b> · ${ET[y.etapa].n} · ${H(y.refs.join(', '))}${y.obs ? `: “${H(y.obs)}”` : ''}${y.tratado_em ? '' : ' <span class="v2-tag dif">novo</span>'}${htmlFotos(y.fotos)}</li>`).join('')}</ul>` : '<div class="muted" style="margin-top:6px;">Nenhum aviso ainda.</div>'}</div>`; }).join('') || '<div class="muted">Nenhum link ainda.</div>';
-      ligaFotos(cx);
+      ligaFotos(cx); ligaGps(cx);
       cx.querySelectorAll('[data-cp]').forEach(b => { b.onclick = async () => { toastMsg(await v2CopiarTexto(endereco(l[+b.dataset.cp])) ? '⧉ Link copiado.' : '⚠️ Copie o link à mão.'); }; });
-      cx.querySelectorAll('[data-wa]').forEach(b => { b.onclick = () => { const x = l[+b.dataset.wa]; let f = String(x.contato || '').split(/[\/;,]/)[0].replace(/\D/g, '').replace(/^0+/, ''); if (f.length === 10 || f.length === 11) f = '55' + f; if (f.length < 12) f = ''; window.open(`https://wa.me/${f}?text=${encodeURIComponent(`Olá${x.motorista ? ', ' + x.motorista.split(' ')[0] : ''}! Por este link você avisa cada etapa da viagem (${x.processos.map(p => p.ref).join(', ')}) e manda as fotos:\n${endereco(x)}`)}`, '_blank', 'noopener'); }; });
+      cx.querySelectorAll('[data-wa]').forEach(b => { b.onclick = () => { const x = l[+b.dataset.wa]; zap(x, `Olá${x.motorista ? ', ' + x.motorista.split(' ')[0] : ''}! Por este link você avisa cada etapa da viagem (${x.processos.map(p => p.ref).join(', ')}), manda as fotos e, se quiser, compartilha a localização:`); }; });
       cx.querySelectorAll('[data-cc]').forEach(b => { b.onclick = async () => { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Confirmar cancelamento'; return; } try { await api('/rest/v1/motorista_links?id=eq.' + l[+b.dataset.cc].id, { method: 'PATCH', headers: Object.assign({ Prefer: 'return=minimal' }, J), body: JSON.stringify({ cancelado_em: new Date().toISOString() }) }); toastMsg('Link cancelado.'); listar(refs); } catch (e) { toastMsg('❌ Não cancelou: ' + e.message); } }; });
     } catch (e) { cx.innerHTML = `<div class="gm-aviso">${e.s === 404 ? 'Falta preparar o banco para usar os links.' : 'Não consegui buscar os links: ' + H(e.message)}</div>`; }
   }
@@ -20982,7 +21033,8 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     const b = document.createElement('button'); b.id = 'v2-dock-mot'; b.className = 'd-btn'; b.title = 'Criar um link temporário para o motorista avisar as etapas e mandar fotos'; b.innerHTML = '🚚 <span class="d-lbl">Link do motorista</span>'; b.onclick = () => mtLink(v2Selecionados()); p.parentNode.insertBefore(b, p);
   };
   const _det = window.relAbrirDetalheProcesso;
-  window.relAbrirDetalheProcesso = function (i) { _det.apply(this, arguments); const f = document.querySelector('#fc-topo .gm-ficha'), r = relRegistros[i]; if (!f || !r) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost btn-sm'; b.textContent = '🚚 Motorista e fotos'; b.onclick = () => mtLink([r]); f.appendChild(b); };
+  window.relAbrirDetalheProcesso = function (i) { _det.apply(this, arguments); const f = document.querySelector('#fc-topo .gm-ficha'), r = relRegistros[i]; if (!f || !r) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost btn-sm'; b.textContent = '🚚 Motorista e fotos'; b.onclick = () => mtLink([r]); f.appendChild(b);
+    const x = RS.find(y => y.ultima && y.refs.includes(String(r.referencia || '').trim())); if (x) { const d = document.createElement('div'); d.innerHTML = htmlGps(x); f.insertAdjacentElement('afterend', d.firstChild); ligaGps(f.parentNode); } };
   const bd = document.querySelector('header .badges'); if (bd) { const p = document.createElement('button'); p.id = 'mt-pil'; p.type = 'button'; p.className = 'mt-pil'; p.onclick = abrirTodos; bd.insertBefore(p, bd.firstChild); pintar(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.mt === 'abrir') mostrar(); }); }
   let canal = null;
@@ -20991,7 +21043,7 @@ var confGrupoFlags = {};   // gi -> { entrega, naoEmp, fragil }
     try { canal = c.channel('motorista_avisos').on('postgres_changes', { event: '*', schema: 'public', table: 'motorista_avisos' }, () => setTimeout(checar, 300)).subscribe(); } catch (e) { canal = null; }
   }
   const volta = () => checar().then(aoVivo); window.mtChecar = checar;
-  setTimeout(volta, 2500); setInterval(volta, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checar(); });
+  setTimeout(volta, 2500); setTimeout(() => { rastreio().catch(() => {}); }, 4000); setInterval(volta, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checar(); });
 })();
 </script>
 <canvas id="av-gal" aria-hidden="true"></canvas>
